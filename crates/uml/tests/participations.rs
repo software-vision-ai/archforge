@@ -728,6 +728,105 @@ fn a_refused_move_leaves_the_association_where_it_was() {
     one_step(&mut s, "uml.relationship.reconnect", moved(&line, "source", &l.librarian));
 }
 
+fn both(line: &str, end: &str, onto: &str, other: &str) -> Json {
+    json!({ "relationship": line, "end": end, "class": onto, "other": other })
+}
+
+#[test]
+fn both_ends_move_in_one_edit_and_only_the_new_pair_counts() {
+    for goal_first in [false, true] {
+        let (s, l) = library();
+        let mut st = reopened(s.doc());
+        let of = |st: &Store, o: &String| obj(st, o);
+        let [member, librarian, reserve, lend, services] = [&l.member, &l.librarian, &l.reserve, &l.lend, &l.services].map(|o| of(&st, o));
+        let types = if goal_first { [reserve, member] } else { [member, reserve] };
+        let line = join(&mut st, services, "reserves", &types);
+        join(&mut st, services, "", &[librarian, reserve]);
+        join(&mut st, services, "", &[lend, member]);
+        let line = id(&st, line);
+        let mut s = over(reopened(&st));
+        let all = run(&mut s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": l.services, "name": "All" }));
+        for element in [&l.member, &l.librarian, &l.reserve, &l.lend] {
+            run(&mut s, "diagram.place", json!({ "diagram": all, "element": element }));
+        }
+        let mut st = reopened(s.doc());
+        draw(&mut st, &all, &line);
+        let mut s = over(st);
+        for (end, role) in [(0, "first"), (1, "second")] {
+            run(&mut s, "uml.association.set-end", json!({ "association": line, "end": end, "role": role, "multiplicity": "1..*" }));
+        }
+        let (actor_at, goal_at) = if goal_first { ("target", "source") } else { ("source", "target") };
+        for (end, onto) in [(actor_at, &l.librarian), (goal_at, &l.lend)] {
+            assert_eq!(refused(&mut s, "uml.relationship.reconnect", moved(&line, end, onto)).0, AGAIN, "one end alone makes a pair that is there");
+        }
+        let order = |actor: &str, goal: &str| if goal_first { [goal.to_string(), actor.to_string()] } else { [actor.to_string(), goal.to_string()] };
+        for asked in [both(&line, actor_at, &l.librarian, &l.lend), both(&line, goal_at, &l.lend, &l.librarian)] {
+            one_step(&mut s, "uml.relationship.reconnect", asked);
+            assert_eq!(s.undo_label(), Some("Reconnect relationship"));
+            assert_eq!(s.view().selection, [obj(s.doc(), &line)]);
+            assert_eq!(drawn(s.doc(), &all), [order("Librarian", "Lend a book")], "the line follows both ends");
+            let r = relationships(&mut s, &l.lend).into_iter().find(|r| r["id"] == json!(line)).unwrap();
+            assert_eq!(r["name"], json!("reserves"));
+            for (end, role) in [(0, "first"), (1, "second")] {
+                assert_eq!((&r["ends"][end]["role"], &r["ends"][end]["multiplicity"]), (&json!(role), &json!("1..*")));
+            }
+            s.undo().unwrap();
+        }
+        one_step(&mut s, "uml.relationship.reconnect", both(&line, actor_at, &l.member, &l.scan));
+        assert_eq!(drawn(s.doc(), &all), Vec::<[String; 2]>::new(), "Scan the book is not on the diagram");
+    }
+}
+
+#[test]
+fn a_refused_move_of_both_ends_leaves_both_where_they_were() {
+    let (mut s, l) = library();
+    let line = run(&mut s, "uml.association.add", pair(&l.member, &l.reserve));
+    run(&mut s, "uml.association.add", pair(&l.librarian, &l.lend));
+    let gone = run(&mut s, "uml.use-case.add", json!({ "owner": l.services, "name": "Gone" }));
+    let stale = at(&s);
+    run(&mut s, "element.remove", json!({ "ids": [gone] }));
+    let no = [
+        (&l.librarian, &l.lend, AGAIN),
+        (&l.reserve, &l.member, rule(ParticipationRule::KeepsKind)),
+        (&l.book, &l.book, rule(ParticipationRule::KeepsKind)),
+        (&l.librarian, &l.member, rule(ParticipationRule::ActorPartner)),
+        (&l.librarian, &l.book, rule(ParticipationRule::OnlyActorWithGoal)),
+        (&l.lend, &l.scan, rule(ParticipationRule::OnlyActorWithGoal)),
+        (&l.librarian, &gone, Some(Reason::NoElement { id: gone.clone() })),
+    ];
+    for (actor, goal, why) in no {
+        assert_eq!(refused(&mut s, "uml.relationship.reconnect", both(&line, "source", actor, goal)).0, why, "{actor} {goal}");
+    }
+    assert!(refused(&mut s, "uml.relationship.reconnect", both(&line, "source", &l.librarian, &l.services)).1.contains("is a package"));
+    let mut asked = both(&line, "source", &l.librarian, &l.scan);
+    asked["expected_revision"] = stale;
+    assert!(matches!(refused(&mut s, "uml.relationship.reconnect", asked).0, Some(Reason::StaleRevision { .. })));
+    assert_eq!(ends(&mut s, &l.member, &line), (json!(l.member), json!(l.reserve)));
+}
+
+#[test]
+fn both_ends_of_an_association_between_other_kinds_move_by_the_same_rules() {
+    let Kept { mut s, lines, ids } = kept();
+    let line = |a: &str, b: &str| lines.iter().find(|(x, y, _)| (*x, *y) == (a, b)).unwrap().2.clone();
+    let desk_goal = run(&mut s, "uml.use-case.add", json!({ "owner": ids["other class"], "name": "At the desk" }));
+    run(&mut s, "uml.use-case.subject.add", subject(&desk_goal, &ids["desk"]));
+    one_step(&mut s, "uml.relationship.reconnect", both(&line("goal", "other goal"), "source", &ids["other goal"], &ids["third goal"]));
+    let (reason, _) = refused(&mut s, "uml.relationship.reconnect", both(&line("goal", "other goal"), "source", &ids["goal"], &desk_goal));
+    assert_eq!(reason, in_common("goal", "At the desk", "desk"));
+    one_step(&mut s, "uml.relationship.reconnect", both(&line("actor", "class"), "target", &ids["component"], &ids["other actor"]));
+    let classes = run(&mut s, "uml.association.add", pair(&ids["class"], &ids["other class"]));
+    one_step(&mut s, "uml.relationship.reconnect", both(&classes, "source", &ids["interface"], &ids["desk"]));
+    assert_eq!(ends(&mut s, &ids["desk"], &classes), (json!(ids["interface"]), json!(ids["desk"])));
+    let (reason, _) = refused(&mut s, "uml.relationship.reconnect", both(&classes, "source", &ids["class"], &ids["actor"]));
+    assert_eq!(reason, rule(ParticipationRule::OnlyActorWithGoal));
+    let generalization = run(&mut s, "uml.generalization.add", json!({ "specific": ids["class"], "general": ids["other class"] }));
+    let booking = run(&mut s, "uml.association-class.add", json!({ "name": "Loan", "from": ids["class"], "to": ids["desk"] }));
+    for other_kind in [generalization, booking] {
+        let (_, said) = refused(&mut s, "uml.relationship.reconnect", both(&other_kind, "source", &ids["desk"], &ids["kiosk"]));
+        assert!(said.contains("only an association"), "{said}");
+    }
+}
+
 struct Offered {
     s: S,
     goals: [String; 3],

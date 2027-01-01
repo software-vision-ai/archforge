@@ -735,9 +735,9 @@ other kind refuses it; a figure is a node like any other, so a move to another o
 always the actor's, so that every reader gives the two in one order. `participations::of` reads one whichever end a file has first.
 One function answers each question before an edit, for the commands and for an interface alike, as a `Problem` that gives its
 English sentence (`why`) and its typed reason (`reason`): `join_problem` whether two elements may be associated, `move_problem`
-whether an end may go onto an element, `subject_problem` whether a subject would be one that two associated use cases have in
-common. None of them speaks about two elements of which neither is an actor or a use case: those keep the rules of an
-association between classes.
+whether an end may go onto an element, `ends_problem` whether an association may have two ends that it is given together,
+`subject_problem` whether a subject would be one that two associated use cases have in common. None of them speaks about two
+elements of which neither is an actor or a use case: those keep the rules of an association between classes.
 
 UML lets an actor be associated with use cases, components and classes alone (18.2.1.4), and an actor and a use case join only
 associations of two ends. It lets a use case be associated with any other classifier, but never with a use case of the same subject
@@ -745,6 +745,10 @@ associations of two ends. It lets a use case be associated with any other classi
 what it refuses says whether UML forbids it (`ParticipationRule::ActorPartner`, `TwoEnds`) or Archforge does not make it
 (`OnlyActorWithGoal`, `Plain`). The associations that a file has beyond that stay, are read, renamed, described and deleted as any other, and
 an end of one moves onto an element of its own kind, a class and a component being one kind (`KeepsKind`).
+
+`uml.relationship.reconnect` moves both ends of an association in one edit when it gets `other` beside `class`. The check looks at
+the pair that results alone: Member and Reserve a book become Librarian and Lend a book though Librarian takes part in Reserve a
+book already, where the two moves one after the other would be refused halfway.
 
 Two associated use cases never get a subject in common. `uml.use-case.subject.add`, `uml.association.add` and
 `uml.relationship.reconnect` refuse it about their own parameter, and `revalidation::commit_check` reads each finished change, a
