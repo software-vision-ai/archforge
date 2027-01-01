@@ -731,7 +731,9 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         label_drag: live.label_drag,
     };
     let (mut badges, mut cards) = (Vec::new(), Vec::new());
-    let (ground, above) = visible.nodes.split_at(visible.nodes.partition_point(|n| grid.depth(*n) == Depth::Ground));
+    let grounds = visible.nodes.partition_point(|n| grid.depth(*n) == Depth::Ground);
+    let (ground, above) = visible.nodes.split_at_mut(grounds);
+    ground.sort_by(|a, b| archforge_diagram::grid::larger_first(&draw.model_rect(*a), &draw.model_rect(*b)));
     for n in ground {
         badges.extend(draw_node(clip, &draw, *n, registry, ui, &mut cards));
     }

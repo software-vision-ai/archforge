@@ -1240,7 +1240,7 @@ fn a_figure_on_the_ground_lies_under_every_other_and_under_the_lines() {
     let st = s.doc();
     let [d, a, b, c, on_c, note, edge, anchor] = [&sm.diagram, &sm.a, &sm.b, &c, &on_c, &sm.note, &sm.edge, &sm.anchor].map(|uuid| obj(st, uuid));
     let of_c = |depth| move |n| if n == c { depth } else { Depth::Front };
-    let order = |depth| grid::drawing_order(st, d, of_c(depth)).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    let order = |depth| grid::drawing_order(st, d, of_c(depth), |n| grid::bounds_of(st, n)).into_iter().map(|(n, ..)| n).collect::<Vec<_>>();
     assert_eq!(order(Depth::Front), [a, b, c, on_c, note]);
     assert_eq!(order(Depth::Behind), [a, b, c, on_c, note], "a nested figure stays over the one that holds it");
     assert_eq!(order(Depth::Ground), [c, a, b, on_c, note]);
@@ -1256,6 +1256,61 @@ fn a_figure_on_the_ground_lies_under_every_other_and_under_the_lines() {
     }
     assert_eq!(front.hit(110.0, 110.0), Some(Hit::Node(c)), "in front it takes them all");
     assert_eq!(ground.hit_keeping(300.0, 60.0, |n| n != c), None);
+}
+
+#[test]
+fn of_figures_on_the_ground_the_larger_lies_under_the_smaller() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    let c = id(s.doc(), m.c);
+    let c = run(&mut s, "diagram.place", json!({ "diagram": sm.diagram, "element": c, "x": 0, "y": 0, "width": 30, "height": 20 }));
+    let mut sized = |sizes: [(&String, u32, u32); 3]| {
+        for (node, width, height) in sizes {
+            run(&mut s, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
+            let at = grid::bounds_of(s.doc(), obj(s.doc(), node));
+            run(&mut s, "diagram.move", json!({ "nodes": [node], "dx": -at.x, "dy": -at.y }));
+        }
+        let st = s.doc();
+        let [d, a, b, c, note] = [&sm.diagram, &sm.a, &sm.b, &c, &sm.note].map(|uuid| obj(st, uuid));
+        let named = |n: Obj| [(a, "a"), (b, "b"), (c, "c"), (note, "note")].into_iter().find(|(o, _)| *o == n).unwrap().1;
+        [Depth::Ground, Depth::Behind, Depth::Front].map(|depth| {
+            let grid = Grid::build_with(st, d, |n| if n == note { Depth::Front } else { depth });
+            let over_all = match grid.hit(10.0, 10.0) {
+                Some(Hit::Node(n)) => named(n),
+                other => panic!("{other:?}"),
+            };
+            (grid.nodes().map(|(n, _)| named(n)).collect::<Vec<_>>().join(" "), over_all)
+        })
+    };
+    let [a, b, c] = [&sm.a, &sm.b, &c];
+    for (sizes, order, hit) in [
+        ([(a, 100, 100), (b, 300, 200), (c, 200, 200)], "b c a note", "a"),
+        ([(a, 300, 200), (b, 200, 200), (c, 100, 100)], "a b c note", "c"),
+        ([(a, 100, 100), (b, 100, 100), (c, 100, 100)], "a b c note", "c"),
+        ([(a, 100, 200), (b, 200, 100), (c, 300, 200)], "c a b note", "b"),
+        ([(a, 20, 900), (b, 120, 140), (c, 900, 20)], "a c b note", "b"),
+    ] {
+        let [ground, behind, front] = sized(sizes);
+        assert_eq!(ground, (order.to_string(), hit), "{sizes:?}");
+        assert_eq!(behind, ("a b c note".to_string(), "c"), "{sizes:?}: behind the others the order placed stands");
+        assert_eq!(front, ("a b note c".to_string(), "c"), "{sizes:?}: and in front");
+    }
+}
+
+#[test]
+fn a_figure_nested_on_the_ground_and_as_large_as_its_holder_lies_over_it() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    let c = id(s.doc(), m.c);
+    let placed = |parent: &String, width: u32| json!({ "diagram": sm.diagram, "element": c, "x": 100, "y": 100, "width": width, "height": 100, "parent": parent });
+    let c = run(&mut s, "diagram.place", placed(&sm.a, 200));
+    run(&mut s, "diagram.resize", json!({ "node": sm.a, "width": 200, "height": 100 }));
+    for (width, over) in [(200, &c), (260, &sm.a), (140, &c)] {
+        run(&mut s, "diagram.resize", json!({ "node": c, "width": width, "height": 100 }));
+        let st = s.doc();
+        let grid = Grid::build_with(st, obj(st, &sm.diagram), |_| Depth::Ground);
+        assert_eq!(grid.hit(110.0, 110.0), Some(Hit::Node(obj(st, over))), "{width} wide");
+    }
 }
 
 #[test]

@@ -359,6 +359,125 @@ fn a_boundary_lies_behind_what_stands_in_it_whenever_it_was_placed() {
     });
 }
 
+fn sized(h: &mut Window, d: &str, element: &str, at: (i32, i32), size: (i32, i32)) -> String {
+    let node = place(h, d, element, at.0, at.1);
+    agent(h, "diagram.resize", json!({ "node": node, "width": size.0, "height": size.1 }));
+    node
+}
+
+#[test]
+fn of_two_boundaries_the_larger_lies_behind_whichever_was_placed_first() {
+    in_both_appearances(|theme| {
+        for inner_first in [true, false] {
+            let Systems { mut h, desk, kiosk, lending, .. } = systems(theme);
+            h.state_mut().services.projects = Some(std::sync::Arc::new(SavingHost::default()));
+            agent(&mut h, "uml.class.rename", json!({ "class": desk, "name": LONG }));
+            let inner = (&desk, (120, 140), (300, 180));
+            let outer = (&kiosk, (40, 40), (520, 440));
+            let order = if inner_first { [inner, outer] } else { [outer, inner] };
+            let placed = order.map(|(element, at, size)| sized(&mut h, &lending, element, at, size));
+            let [first, second] = &placed;
+            let (inner, outer) = if inner_first { (first, second) } else { (second, first) };
+            let read_order: Vec<Json> = read(&mut h, &lending).iter().map(|n| n["id"].clone()).collect();
+            assert_eq!(read_order, [first.as_str(), second.as_str()], "{theme:?}: an agent reads them in the order placed");
+            agent(&mut h, "diagram.style", json!({ "ids": [outer], "fill": "#EBF0FE" }));
+            let case = format!("{theme:?}, the inner one {}", if inner_first { "first" } else { "second" });
+            let [inside, border, name] = [vec2(150.0, 120.0), vec2(150.0, 1.0), vec2(80.0, 50.0)];
+            for zoom in [1.0, 0.5] {
+                h.state_mut().canvas.zoom = zoom;
+                select(&mut h, &[]);
+                assert!(rectangle(&h, outer).0 < rectangle(&h, inner).0, "{case} at {zoom}: drawn over the larger and its fill");
+                for at in [inside, border, name] {
+                    let (at, around) = (on(&h, inner, at), on(&h, outer, vec2(40.0, 200.0)));
+                    click(&mut h, at);
+                    assert_eq!(selected(&h), std::slice::from_ref(&desk), "{case} at {zoom}: pressed at {at:?}");
+                    click(&mut h, around);
+                    assert_eq!(selected(&h), std::slice::from_ref(&kiosk), "{case} at {zoom}: around it");
+                }
+            }
+            h.state_mut().canvas.zoom = 1.0;
+            h.run();
+            let whole = |texts: Vec<String>| texts.iter().filter(|t| *t == LONG).count();
+            let (at, unread) = (on(&h, inner, name), whole(painted(&h)));
+            assert_eq!(whole(hovered(&mut h, at)), unread + 1, "{case}: its name is whole on hover");
+            let (was, held) = (node_bounds(&h, outer), rows_now(&h));
+            for through_models in [false, true] {
+                let from = on(&h, inner, inside);
+                if through_models {
+                    press(&mut h, &row(&desk));
+                } else {
+                    click(&mut h, from);
+                }
+                assert_eq!(selected(&h), std::slice::from_ref(&desk), "{case}");
+                let before = node_bounds(&h, inner);
+                drag(&mut h, from, from + vec2(20.0, 10.0));
+                let after = node_bounds(&h, inner);
+                assert_eq!((after.x - before.x, after.y - before.y), (20.0, 10.0), "{case}: dragged");
+                assert_eq!(node_bounds(&h, outer), was, "{case}: alone");
+                undo(&mut h);
+            }
+            let at = on(&h, inner, inside);
+            double_click(&mut h, at);
+            assert_eq!(h.state().canvas.rename.as_ref().map(|r| r.element), Some(id(&desk)), "{case}: its name opens");
+            tap(&mut h, Key::Escape);
+            for by_key in [false, true] {
+                if by_key {
+                    click(&mut h, at);
+                    tap(&mut h, Key::Delete);
+                } else {
+                    right_click(&mut h, at);
+                    press(&mut h, "workspace.canvas.menu.remove");
+                }
+                let left: Vec<Json> = read(&mut h, &lending).iter().map(|n| n["id"].clone()).collect();
+                assert_eq!(left, [outer.as_str()], "{case}: it goes, the one around it stays");
+                undo(&mut h);
+            }
+            assert_eq!(rows_now(&h), held, "{case}");
+            let host = std::sync::Arc::new(SavingHost::default());
+            h.state_mut().services.projects = Some(host.clone());
+            start_viewing(&mut h, "c1");
+            answer_read(&mut h, &host, Ok(held));
+            open(&mut h, &lending);
+            assert!(h.state().viewing().is_some() && rectangle(&h, outer).0 < rectangle(&h, inner).0, "{case}: in an older version");
+            let at = on(&h, inner, inside);
+            click(&mut h, at);
+            assert_eq!(selected(&h), std::slice::from_ref(&desk), "{case}: in an older version");
+        }
+    });
+}
+
+#[test]
+fn a_boundary_goes_behind_another_as_it_is_made_the_larger_one() {
+    in_both_appearances(|theme| {
+        let Systems { mut h, made, desk, kiosk, lending, .. } = systems(theme);
+        let small = sized(&mut h, &lending, &desk, (140, 140), (200, 160));
+        let grows = sized(&mut h, &lending, &kiosk, (120, 120), (100, 100));
+        agent(&mut h, "diagram.style", json!({ "ids": [grows], "fill": "#1F2937" }));
+        agent(&mut h, "diagram.style", json!({ "ids": [small], "fill": "#EBF0FE" }));
+        let member = added(&mut h, &made["Services"], "Member");
+        let stick = place(&mut h, &lending, &member, 110, 130);
+        select(&mut h, &[&kiosk]);
+        let over = |h: &Window, top: &str, under: &str| rectangle(h, top).0 > rectangle(h, under).0;
+        assert!(over(&h, &grows, &small), "{theme:?}: the smaller one on top");
+        let corner = rect_of(&h, &node_id(&grows)).right_bottom() + vec2(4.0, 4.0);
+        let steps = [vec2(60.0, 60.0), vec2(300.0, 260.0), vec2(70.0, 70.0), vec2(320.0, 300.0)].map(|by| corner + by);
+        let mut seen = Vec::new();
+        super::actor_figures::held(&mut h, corner, &steps, |h| seen.push((over(h, &small, &grows), name_ink(h, &stick))));
+        let ink = |dark: bool| Color32::from(palette(dark).text);
+        let [under, above] = [(false, ink(true)), (true, ink(false))];
+        assert_eq!(seen, [under, above, under, above], "{theme:?}: while it is dragged, and an actor reads on the upper one");
+        assert!(over(&h, &small, &grows), "{theme:?}: and once let go");
+        assert_eq!(node_bounds(&h, &grows).width, 420.0, "{theme:?}");
+        undo(&mut h);
+        assert!(over(&h, &grows, &small), "{theme:?}: taken back");
+        for (width, height) in [(200, 160), (160, 200)] {
+            agent(&mut h, "diagram.resize", json!({ "node": grows, "width": width, "height": height }));
+            select(&mut h, &[]);
+            assert!(over(&h, &grows, &small), "{theme:?}: of one size, the one placed last lies on top");
+        }
+    });
+}
+
 #[test]
 fn a_goal_an_agent_nests_in_a_boundary_is_taken_like_any_other() {
     in_both_appearances(|theme| {

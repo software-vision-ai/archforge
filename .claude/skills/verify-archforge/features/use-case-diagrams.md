@@ -325,7 +325,9 @@ that own use cases and offer them.
   dropped a second time it is selected and brought into view. It has no fill, so that the canvas shows through, until
   Appearance gives it one; an actor in it is then drawn dark on a light fill and light on a dark one. It lies behind
   the actors, the use cases, the notes and the lines, whichever was placed first: they stay in sight and are clicked,
-  dragged and renamed in it, and a click on its empty inside, or on its name, takes the boundary. It is dragged alone:
+  dragged and renamed in it, and a click on its empty inside, or on its name, takes the boundary. Of two boundaries the
+  larger lies behind the smaller, whichever was placed first, also while one is resized, in an earlier version and on
+  each side of a comparison; two of one size lie in the order placed. It is dragged alone:
   what stands in it stays. The Actor, Use case, Relationship and Note tools and a row from Models do in it what they do
   beside it. A line between an actor and a use case runs over it, in front of its fill and straight through it also
   where lines go around figures, and is clicked there; none starts or ends at it, it has no handle that draws one, and
@@ -880,6 +882,9 @@ package.
     of 480 by 400 (`workspace.canvas.node.<node>`, its name the same id with `.name`) with «class» and `Desk` at its upper
     left, behind all three, and the canvas shows through. `Member services` beside it says «component». Drag `Desk`
     again from a place where its boundary is out of sight: "Already on this diagram", and it is in sight and selected.
+  - Two boundaries one in the other, the inner one placed first, then the other way round, the outer one with a fill: the
+    inner one is in sight with its name, and a click, a right click, a drag and Delete inside it take it and not the one
+    around it. Resize the inner one until it is the larger: it goes behind while the button is down, and undo brings it back.
   - Drag `Payable` and `Services` there: each is refused with its name.
   - Press each use case and drag it, double click one and rename it: the use case answers, not the boundary. Click the
     empty inside: Properties shows the class. With `workspace.tools.actor`, `.use-case` and `.note` click inside: each is

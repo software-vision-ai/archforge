@@ -1347,11 +1347,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   boundary, a rectangle with «class» or «component» and its name, 480 by 400 unless a size is given, once on each
   diagram and on as many of them as needed. `diagram_get` gives its node with the element's id as `element` and its
   name as `title`, and no rows. It lies behind the actors, the use cases, the notes and the lines of the diagram,
-  whichever was placed first. Placing one changes neither the owner nor the subjects of a use case drawn inside it,
-  and no relationship of a class is drawn to it. `diagram_move`, `diagram_resize`, `diagram_style` and
-  `diagram_arrange` change that one diagram; a move takes nothing along that stands inside it, and its size stays
-  whatever the class gets. `diagram_unplace` takes the boundary off and keeps the element. The card of the same class
-  on a UML structure diagram is a node of its own, with a place, a size and a look of its own.
+  whichever was placed first, and a larger boundary lies behind a smaller one. Placing one changes neither the owner
+  nor the subjects of a use case drawn inside it, and no relationship of a class is drawn to it. `diagram_move`,
+  `diagram_resize`, `diagram_style` and `diagram_arrange` change that one diagram; a move takes nothing along that
+  stands inside it, and its size stays whatever the class gets.
+  `diagram_unplace` takes the boundary off and keeps the element. The card of the same class on a UML structure
+  diagram is a node of its own, with a place, a size and a look of its own.
 - **Use cases**: `uml_use_case_add` makes a use case, a goal that the system lets its actors reach, in the
   `owner` it always needs: a package, a class, an interface, an enumeration, a data type, a primitive type,
   an association class, a component, an actor or another use case. A built-in type, a stereotype, an

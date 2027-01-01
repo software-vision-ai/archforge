@@ -563,7 +563,7 @@ second name rule, and a link object's by both rules where that diagram does not 
 (`figures::line_on`, AR-951), `card_on` an object's card without looking for paths on a diagram with
 none, `line_role` a slot's path as a row of its object's card, hidden while a merge left it at
 another card (`slot_paths::role`, AR-951), `drawn_as_card` no binary
-association or link, `depth` a package behind the other cards and a system boundary on the ground, and `is_label` a generalization set
+association or link, `depth` a package behind the other cards and a system boundary on the ground, where a larger one lies behind a smaller one, and `is_label` a generalization set
 (`generalization_sets::is_set`).
 
 **A package's default diagram** (AR-575). `defaults::resolve` reads a package's one

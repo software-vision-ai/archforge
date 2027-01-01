@@ -239,10 +239,10 @@ fn a_boundary_lies_behind_everything_whatever_was_placed_first() {
     let st = s.doc();
     let of = |id: &String| obj(st, id);
     let order: Vec<Obj> = grid.nodes().map(|(n, _)| n).collect();
-    assert_eq!(order, [&small, &large, &renew, &member, &lend, &note].map(of), "the last boundary placed lies on top, as with package cards");
+    assert_eq!(order, [&large, &small, &renew, &member, &lend, &note].map(of), "the larger boundary lies behind the smaller, though placed later");
     assert_eq!([&large, &lend].map(|n| grid.depth(of(n))), [Depth::Ground, Depth::Front]);
     for (n, x, y) in
-        [(&member, 126.0, 80.0), (&lend, 220.0, 246.0), (&renew, 220.0, 346.0), (&note, 430.0, 90.0), (&large, 300.0, 20.0), (&large, 50.0, 30.0)]
+        [(&member, 126.0, 80.0), (&lend, 220.0, 246.0), (&renew, 220.0, 346.0), (&note, 430.0, 90.0), (&large, 300.0, 20.0), (&small, 50.0, 30.0)]
     {
         assert_eq!(grid.hit(x, y), Some(Hit::Node(of(n))), "{x}, {y}");
     }

@@ -1,7 +1,7 @@
 use archforge_diagram::figure::{
     BOUNDARY_LINE, ELLIPSE_LINE, STICK_LINE, STICK_NAME_LINE, STICK_NAME_SIZE, STICK_SIZE, Tone, inscribed, limbs, stick, stick_lines,
 };
-use archforge_diagram::grid::{Shape, chord};
+use archforge_diagram::grid::{Shape, chord, larger_first};
 use archforge_diagram::{Depth, node};
 use archforge_mof::{Obj, Store};
 use egui::epaint::{PathShape, PathStroke};
@@ -155,7 +155,8 @@ fn draw_ellipse(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {
 
 fn palette_on_ground<'a>(d: &Drawing<'a>, at: Pos2) -> &'a Palette {
     let grounds = d.grid.nodes().map(|(n, _)| n).take_while(|n| d.grid.depth(*n) == Depth::Ground);
-    grounds.filter(|n| d.node_rect(*n).contains(at)).filter_map(|n| look_of(d.store, n, node::STYLE).fill).last().map(ink_for).unwrap_or(d.p)
+    let filled = grounds.filter(|n| d.node_rect(*n).contains(at)).filter_map(|n| Some((d.model_rect(n), look_of(d.store, n, node::STYLE).fill?)));
+    filled.max_by(|(a, _), (b, _)| larger_first(a, b)).map_or(d.p, |(_, fill)| ink_for(fill))
 }
 
 pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_>, registry: &mut Registry, ui: &egui::Ui) -> bool {

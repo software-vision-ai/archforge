@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{Obj, Store, Value};
@@ -417,11 +418,17 @@ pub fn drawn_nodes<'a, V: DiagramView>(store: &'a Store, view: &'a V, d: Obj) ->
     tops.into_iter().filter_map(|v| v.as_ref()).flat_map(move |top| node_tree(store, top)).map(move |n| (n, drawn_bounds(store, view, n)))
 }
 
-pub fn drawing_order(store: &Store, diagram: Obj, depth: impl Fn(Obj) -> Depth) -> Vec<(Obj, Depth)> {
+pub fn larger_first(a: &Rect, b: &Rect) -> Ordering {
+    (b.width * b.height).total_cmp(&(a.width * a.height))
+}
+
+pub fn drawing_order(store: &Store, diagram: Obj, depth: impl Fn(Obj) -> Depth, bounds: impl Fn(Obj) -> Rect) -> Vec<(Obj, Depth, Rect)> {
     let mut tops: Vec<Obj> = store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).collect();
     tops.sort_by_cached_key(|n| depth(*n));
-    let mut all: Vec<(Obj, Depth)> = tops.into_iter().flat_map(|top| node_tree(store, top)).map(|n| (n, depth(n))).collect();
-    all.sort_by_key(|(_, at)| *at != Depth::Ground);
+    let all = tops.into_iter().flat_map(|top| node_tree(store, top)).map(|n| (n, depth(n), bounds(n)));
+    let (mut all, others): (Vec<_>, Vec<_>) = all.partition(|(_, depth, _)| *depth == Depth::Ground);
+    all.sort_by(|(_, _, a), (_, _, b)| larger_first(a, b));
+    all.extend(others);
     all
 }
 
@@ -460,8 +467,7 @@ impl Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
-        for (n, depth) in drawing_order(store, diagram, depth) {
-            let rect = bounds(n);
+        for (n, depth, rect) in drawing_order(store, diagram, depth, &bounds) {
             let i = nodes.len();
             index_of.insert(n, i);
             for c in rect.node_cells() {
