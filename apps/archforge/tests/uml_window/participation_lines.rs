@@ -1,6 +1,7 @@
 use super::actor_figures::{Window, added_goal, held, id, name_id, node_id, note, notice, open, place, redo, revision, selected, undo_label};
 use super::actors::{added, agent, row};
 use super::effective::cut_short;
+use super::participation_properties::{ACTOR, APPLY, GO_ACTOR, GO_GOAL, GOAL, SAID, called, pick, there};
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, doc, library, reopened, run, select, tap, undo, with_store};
 use super::*;
@@ -530,6 +531,137 @@ fn an_end_dragged_onto_another_figure_moves_it() {
             undo(&mut h);
             assert_eq!(rows_now(&h), before.1, "{theme:?} {end}: one undo step");
         }
+    });
+}
+
+const MOVES: &str = "Drag a line end onto another actor or use case.";
+
+fn path_of(made: &Names, name: &str) -> String {
+    let owner = if made[name] == made["Reserve"] { "Services › Desk" } else { "Services" };
+    format!("Commerce platform › {owner} › {name}")
+}
+
+#[test]
+fn a_line_taken_on_the_canvas_shows_its_two_ends_and_that_they_can_be_dragged() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, edge) = lent(&mut l);
+        let Lending { mut h, made, d, .. } = l;
+        let at = middle(&drawn(&h, &d, &edge).0);
+        click(&mut h, at);
+        assert_eq!(selected(&h), std::slice::from_ref(&line), "{theme:?}");
+        assert_eq!(called(&h, ACTOR), format!("Actor: {}", path_of(&made, "Member")), "{theme:?}");
+        assert_eq!(called(&h, GOAL), format!("Use case: {}", path_of(&made, "Lend a book")), "{theme:?}");
+        assert_eq!(called(&h, SAID), "Member participates in Lend a book.", "{theme:?}");
+        let words = text_boxes(&h);
+        let said = words.iter().find(|(t, _)| t == MOVES).unwrap_or_else(|| panic!("{theme:?}: {words:?}")).1;
+        assert!(said.top() > rect_of(&h, APPLY).bottom(), "{theme:?}: {said:?}");
+        for part in ["role", "multiplicity", "modifiers", "navigable", "aggregation", "relationship.from", "relationship.to"] {
+            assert!(!ids(&h).iter().any(|id| id.starts_with("workspace.properties.") && id.ends_with(part)), "{theme:?}: no {part}");
+        }
+    });
+}
+
+#[test]
+fn an_end_picked_in_properties_takes_the_line_along() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, edge) = lent(&mut l);
+        let Lending { mut h, mut made, nodes, d } = l;
+        made.insert("Away", added_goal(&mut h, &made["Services"], "Away"));
+        agent(&mut h, "diagram.route", json!({ "edge": edge, "points": [{ "x": 300, "y": 30 }] }));
+        let cases = [vec![(GOAL, "Reserve")], vec![(ACTOR, "Clerk")], vec![(ACTOR, "Clerk"), (GOAL, "Renew")], vec![(GOAL, "Away")]];
+        for picks in cases {
+            let what = format!("{theme:?} {picks:?}");
+            select(&mut h, &[&line]);
+            let before = rows_now(&h);
+            for (select, name) in &picks {
+                pick(&mut h, select, &path_of(&made, name));
+            }
+            assert_eq!(rows_now(&h), before, "{what}: a pick moves no line");
+            press(&mut h, APPLY);
+            let now = |select, was| picks.iter().find(|(s, _)| *s == select).map_or(was, |(_, name)| *name);
+            let (actor, goal) = (now(ACTOR, "Member"), now(GOAL, "Lend a book"));
+            assert_eq!(joined(&h, &line), (actor.to_string(), goal.to_string()), "{what}");
+            let shown = edges(&mut h, &d);
+            match nodes.get(goal) {
+                Some(goal) => {
+                    assert_eq!((text(&shown[0]["id"]), shown.len()), (edge.clone(), 1), "{what}: the same line");
+                    assert_eq!((text(&shown[0]["source"]), text(&shown[0]["target"])), (nodes[actor].clone(), goal.clone()), "{what}");
+                    for (go, node) in [(GO_ACTOR, &nodes[actor]), (GO_GOAL, goal)] {
+                        select(&mut h, &[&line]);
+                        h.state_mut().canvas.pan = vec2(-9000.0, 0.0);
+                        h.run();
+                        assert!(!there(&h, &node_id(node)), "{what}: out of sight");
+                        press(&mut h, go);
+                        h.run_steps(3);
+                        let off = rect_of(&h, &node_id(node)).center() - rect_of(&h, "workspace.canvas").center();
+                        assert!(off.length() < 2.0, "{what}: {go} {off:?}");
+                    }
+                }
+                None => assert!(shown.is_empty(), "{what}: this diagram does not show it"),
+            }
+            let after = rows_now(&h);
+            undo(&mut h);
+            assert_eq!(rows_now(&h), before, "{what}: one undo step");
+            let given = if picks.len() == 2 {
+                json!({ "relationship": line, "end": "source", "class": made[actor], "other": made[goal] })
+            } else if picks[0].0 == ACTOR {
+                json!({ "relationship": line, "end": "source", "class": made[actor] })
+            } else {
+                json!({ "relationship": line, "end": "target", "class": made[goal] })
+            };
+            agent(&mut h, "uml.relationship.reconnect", given);
+            assert_eq!(rows_now(&h), after, "{what}: an agent's edit does the same");
+            undo(&mut h);
+        }
+    });
+}
+
+#[test]
+fn an_end_dragged_beside_an_open_edit_moves_and_leaves_the_edit_open() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, _) = lent(&mut l);
+        let Lending { mut h, made, nodes, .. } = l;
+        let to = |h: &mut Window, end: &str, onto: &str| {
+            let (from, to) = (end_handle(h, end), on(h, &nodes[onto]));
+            drag(h, from, to);
+        };
+        select(&mut h, &[&line]);
+        pick(&mut h, GOAL, &path_of(&made, "Renew"));
+        to(&mut h, "source", "Clerk");
+        assert_eq!(joined(&h, &line), ("Clerk".into(), "Lend a book".into()), "{theme:?}: the drag alone is written");
+        assert_eq!(called(&h, ACTOR), format!("Actor: {}", path_of(&made, "Clerk")), "{theme:?}");
+        assert_eq!(called(&h, SAID), "After Apply, Clerk participates in Renew.", "{theme:?}: the pick stays");
+        to(&mut h, "target", "Reserve");
+        assert_eq!(joined(&h, &line), ("Clerk".into(), "Reserve".into()), "{theme:?}");
+        assert_eq!(called(&h, SAID), "After Apply, Clerk participates in Renew.", "{theme:?}: on the end that it is for too");
+        press(&mut h, APPLY);
+        assert_eq!(joined(&h, &line), ("Clerk".into(), "Renew".into()), "{theme:?}");
+        for before in ["Reserve", "Lend a book"] {
+            undo(&mut h);
+            assert_eq!(joined(&h, &line), ("Clerk".into(), before.into()), "{theme:?}: a step each");
+        }
+        pick(&mut h, GOAL, &path_of(&made, "Renew"));
+        to(&mut h, "target", "Renew");
+        assert_eq!(called(&h, SAID), "Clerk participates in Renew.", "{theme:?}: nothing is left to apply");
+
+        let classes = run(&mut h, "diagram.add", json!({ "kind": u::STRUCTURE_DIAGRAM, "element": made["Services"], "name": "Classes" }));
+        let [a, b, c] = ["A", "B", "C"].map(|name| run(&mut h, "uml.class.add", json!({ "package": made["Services"], "name": name })));
+        let cards = [(&a, 40, 40), (&b, 400, 40), (&c, 400, 320)].map(|(class, x, y)| place(&mut h, &classes, class, x, y));
+        let (between, _) = associated(&mut h, &classes, (&a, &b), [&cards[0], &cards[1]]);
+        open(&mut h, &classes);
+        select(&mut h, &[&between]);
+        for id in ["modifiers", "read-only"] {
+            let at = reached_in_properties(&mut h, &format!("workspace.properties.end.1.{id}"));
+            click(&mut h, at);
+        }
+        let (from, onto) = (end_handle(&h, "target"), rect_of(&h, &node_id(&cards[2])).center());
+        drag(&mut h, from, onto);
+        assert_eq!(joined(&h, &between), ("A".into(), "C".into()), "{theme:?}");
+        let open = uml_of(h.state()).ends.as_ref().is_some_and(|e| e.modifiers_open[1] && e.modifiers != e.written_modifiers);
+        assert!(open, "{theme:?}: an edit of a class line's end stays open as well");
     });
 }
 

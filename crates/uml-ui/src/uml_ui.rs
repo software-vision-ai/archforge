@@ -1287,7 +1287,7 @@ impl NotationUi for UmlUi {
             c if c == archforge_uml::ACTOR => Some(crate::uml_actors::detail(store, o)),
             c if c == archforge_uml::COMPONENT => Some(crate::uml_components::detail(store, o)),
             c if c == archforge_uml::USE_CASE => Some(crate::uml_use_cases::detail(store, o)),
-            _ => None,
+            _ => crate::uml_participation::detail(store, o),
         }
     }
 
@@ -1359,7 +1359,7 @@ impl NotationUi for UmlUi {
             Some(c) if c == archforge_uml::STEREOTYPE => return crate::uml_profiles::stereotype_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::TEMPLATE_BINDING => return crate::uml_bindings::body(cx, ui, p, r, y, subject),
             Some(c) if archforge_uml::is_relationship(c) => {
-                return crate::uml_relate::body(cx, ui, p, r, y, subject);
+                return relationship_body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::ACTOR => return crate::uml_actors::body(cx, ui, p, r, y, subject),
@@ -1382,7 +1382,7 @@ impl NotationUi for UmlUi {
             let Some(words) = self.words(store, a) else { return };
             let (Ok(id), Ok(metaclass)) = (store.uuid(a), store.class_of(a)) else { return };
             let of = Subject::of(a, id, metaclass, words);
-            return crate::uml_relate::body(cx, ui, p, r, y, &of);
+            return relationship_body(cx, ui, p, r, y, &of);
         }
         if let Some(c) = constraint_context(store, o) {
             let Some(words) = self.words(store, c) else { return };
@@ -1637,6 +1637,14 @@ const CREATED: &[archforge_mof::ClassId] = &[
     archforge_uml::TEMPLATE_PARAMETER_SUBSTITUTION,
     archforge_uml::USE_CASE,
 ];
+
+fn relationship_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
+    let of = cx.session.as_ref().zip(subject.obj).and_then(|(s, o)| archforge_uml::participations::of(s.doc(), o));
+    match of {
+        Some(_) => crate::uml_participation::body(cx, ui, p, r, y, subject),
+        None => crate::uml_relate::body(cx, ui, p, r, y, subject),
+    }
+}
 
 pub(crate) fn words_of(store: &Store, o: Obj) -> Option<Words> {
     let words = |kind: String, word: String, this: String, on_this: String| Words { kind, word, this, on_this, name: name(store, o) };

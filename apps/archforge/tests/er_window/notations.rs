@@ -1203,7 +1203,7 @@ fn each_notation_starts_with_a_state_of_its_own_and_its_cards_are_its_own() {
     let er_cards: Vec<_> = cards.iter().filter(|c| c.notation == archforge_er::INDEX).map(|c| c.card).collect();
     let uml_cards: Vec<_> = cards.iter().filter(|c| c.notation == archforge_uml::INDEX).map(|c| c.card).collect();
     assert_eq!(er_cards, ["column", "key", "check", "index", "type", "object"]);
-    assert_eq!(uml_cards, ["member", "constraint", "qualifier", "template", "profile", "nary-end"]);
+    assert_eq!(uml_cards, ["member", "constraint", "qualifier", "template", "profile", "participation", "nary-end"]);
     assert_eq!(cards.len(), er_cards.len() + uml_cards.len(), "every card is ER's or UML's");
     let sketch = NotationStates::new(ER_ALONE);
     assert!(er_state::er(&sketch).is_some(), "the sketch shell knows ER");

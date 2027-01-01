@@ -42,6 +42,7 @@ mod new_use_case;
 mod objects;
 mod panels;
 mod participation_lines;
+mod participation_properties;
 mod participations;
 mod profiles;
 mod properties;

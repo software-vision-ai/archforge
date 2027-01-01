@@ -95,6 +95,8 @@ screens! {
     "workspace-cannot-move-use-case" => WorkspaceCannotMoveUseCase,
     "workspace-use-case-lines" => WorkspaceUseCaseLines,
     "workspace-use-case-line-dragged" => WorkspaceUseCaseLineDragged,
+    "workspace-use-case-association" => WorkspaceUseCaseAssociation,
+    "workspace-use-case-actors" => WorkspaceUseCaseActors,
     "workspace-packages" => WorkspacePackages,
     "workspace-inside-package" => WorkspaceInsidePackage,
     "workspace-effective" => WorkspaceEffective,

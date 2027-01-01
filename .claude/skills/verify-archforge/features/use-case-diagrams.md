@@ -284,11 +284,10 @@ that own use cases and offer them, which no diagram shows yet.
   does not make, anything else as a component. An association with an actor or a use case that a file has stays while
   the component is renamed, described and moved, and goes with it, counted in the question (UC-31).
 - UC-31: an actor associated with a use case (AR-977). An agent makes the association with `uml.association.add` from
-  either of the two, once for each pair, and moves either end with `uml.relationship.reconnect`. Its line is UC-32, and
-  Models has no row for it yet. Once it is selected, Properties show its name, both ends with Role, Multiplicity
-  and Modifiers, and neither Navigable nor Aggregation. The question before an actor, a use
-  case or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back.
-  Two associated use cases, which only a file made elsewhere has, never get a subject in common.
+  either of the two, once for each pair, and moves either end or both with `uml.relationship.reconnect`. Its line is
+  UC-32 and its Properties are UC-33; Models has no row for it yet. The question before an actor, a use case or an
+  owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Two
+  associated use cases, which only a file made elsewhere has, never get a subject in common.
 - UC-32: the line of such an association on a use case diagram (AR-977). The Relationship tool stands after Use case
   and shows a plain line; its chevron and the Model menu offer Association alone, and what is chosen on a structure
   diagram stays apart. A drag from an actor to a use case, or back, makes the association and its line in one undo step
@@ -301,6 +300,18 @@ that own use cases and offer them, which no diagram shows yet.
   and deleted as a line between two classes. A figure dragged in from Models brings its lines, `diagram.place` does not.
   `diagram.connect` refuses an association that ends at a class or a component and says why, and
   `diagram.connect-all` leaves it out; one of two use cases, which only a file made elsewhere has, is drawn.
+- UC-33: Properties of such an association (AR-977). Associations · n in Properties of an actor and of a use case
+  lists them, each row with the icon and the name of the other end, and a row selects the association, as a click on
+  its line does. Its Properties show Name, Actor and Use case with their whole paths, and the sentence "Member participates in Lend a book." The
+  arrow beside a select goes to that element and brings it into view on the open diagram. Each list holds every actor
+  or every use case, those of a pair that exists last and marked "associated already". Once another is picked the
+  sentence starts with "After Apply", or the reason of a refusal stands there, and Cancel and Apply act. Apply moves one
+  end or both in one undo step, and the line with them; a diagram that does not show the new end loses the line.
+  Below the buttons stands that an end of the line can be dragged too. Escape, Cancel and another selection give the pick up; another version or branch is
+  refused with "Finish or cancel your edit first." When an agent removes the element picked, a notice says that nothing
+  was written. A direction or an aggregation that a file gives shows as a sentence with a button that removes it. Roles
+  and multiplicities do not show and are kept. Associations that only a file has, such as an actor with a class, stand
+  in the same lists and show the Properties of an association between classes.
 
 ## How to get to it (user POV)
 
@@ -786,6 +797,29 @@ package.
     dialog is gone with the switch, and `uml.use-case.list` has the old owner.
   - The offscreen screens `workspace-use-case-owners`, `workspace-move-use-case` and `workspace-cannot-move-use-case`
     show the list and both looks of the dialog.
+- Properties of an association of an actor and a use case (UC-33): the project `kept` of the prepared files, or actors
+  `Member` and `Guest`, use cases `Lend a book` and `Renew a loan` and two associations of `Member` by
+  `uml.association.add`, one named `borrows`; a use case diagram that shows them, open.
+  - `view.select` `Member`: "Associations · n", a row `workspace.properties.associations.<id>` for each. Two with the
+    same use case say their names in place of the word Association. Click the row of `borrows`.
+  - `workspace.properties.association.actor` and `.use-case` show the paths, `.said` "Member participates in Lend a
+    book.", `.cancel` and `.apply` are off. Pan the canvas away and click `.use-case.go`: the ellipse is selected, in the
+    middle of the canvas and its row in Models is open.
+  - Back at `borrows`, click `.actor`, type `guest` and press Enter: `.said` starts with "After Apply", and
+    `uml.relationship.list` is as before. Click `.apply`: the association keeps its id, name and roles,
+    `document.inspect` gives "Reconnect relationship" as `undo`, and one undo brings `Member` back. Do it again with
+    both selects, then with Tab, Space and Enter alone.
+  - Pick an actor that is associated with the use case: it stands last in the list, "associated already", and
+    `.refused` gives the reason in red. `.apply` leaves the model as it is.
+  - With an actor picked, `uml.actor.rename` it: the sentence follows. `element.remove` it: "This changed while you
+    were choosing, so nothing was written. Choose again." Choose an earlier version in the header: "Finish or cancel
+    your edit first."
+  - In an earlier version the selects are text, `.cancel` and `.apply` are not there, and the arrows and the rows of
+    Associations still lead on.
+  - Only in `kept`: `settles` has "It has a direction, to Member." with `.direction.remove`, `has a share in` the
+    sentence on its aggregation with `.aggregation.remove`, each one undo step. `stands at` shows From, To and both ends
+    with every control, and `helps with` its three ends by name.
+  - The offscreen screens `workspace-use-case-association` and `workspace-use-case-actors` show both panels.
 - Components (UC-30): packages `Services` and `Shop`, the class `Desk` in both, the actor `Member` and the use case
   `Lend a book` in `Services`.
   - Right click `Services` (`workspace.explorer.row.<Services>`), `workspace.explorer.contextMenu.newInside` →

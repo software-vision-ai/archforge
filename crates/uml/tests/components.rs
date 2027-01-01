@@ -720,6 +720,7 @@ fn beside(s: &mut S, cmd: &str, key: &str, made: &[(&'static str, String)], comp
             let token = read(s, "uml.relationship.convert.preview", ask)["token"].clone();
             json!({ "target_kind": "package_merge", "token": token })
         }
+        ("uml.relationship.reconnect", "other") => json!({ "relationship": of("line") }),
         ("uml.qualifier.add", "type") => json!({ "association": of("line") }),
         ("uml.association.add-nary", "classes") => json!({ "classes": [of("class"), of("to"), component] }),
         ("uml.stereotype.set-value", _) => json!({ "values": ["x"] }),

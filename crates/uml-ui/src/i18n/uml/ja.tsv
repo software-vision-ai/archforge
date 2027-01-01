@@ -1090,6 +1090,20 @@ str		No owned use cases	所有するユースケースはありません
 str		Use cases offered	提供するユースケース
 str		No use cases offered	提供するユースケースはありません
 str		name taken	名前は使用済み
+str		associated already	関連付け済み
+str		{actor} participates in {goal}.	{actor} は {goal} に参加します。
+str		After Apply, {actor} participates in {goal}.	適用すると、{actor} は {goal} に参加します。
+str		Pick another actor or use case first	先に別のアクターかユースケースを選んでください
+str		It has a direction, to {name}.	{name} への方向があります。
+str		It has a direction to both ends.	両端への方向があります。
+str		It is an aggregation: {whole} is the whole, {part} its part.	集約です。{whole} が全体、{part} がその部分です。
+str		It is a composition: {whole} is the whole, {part} its part.	コンポジションです。{whole} が全体、{part} がその部分です。
+str		Remove direction	方向を削除
+str		Remove aggregation	集約を削除
+str		Remove composition	コンポジションを削除
+str		Associations · {n}	関連 · {n}
+str		This actor takes part in no use case yet.	このアクターが参加するユースケースはまだありません。
+str		No actor takes part in this use case yet.	このユースケースに参加するアクターはまだいません。
 str		profile not applied	プロファイル未適用
 str		Move	移動
 str		Move {name}	{name} を移動

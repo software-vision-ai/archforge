@@ -1089,6 +1089,20 @@ str		No owned use cases	No owned use cases
 str		Use cases offered	Use cases offered
 str		No use cases offered	No use cases offered
 str		name taken	name taken
+str		associated already	associated already
+str		{actor} participates in {goal}.	{actor} participates in {goal}.
+str		After Apply, {actor} participates in {goal}.	After Apply, {actor} participates in {goal}.
+str		Pick another actor or use case first	Pick another actor or use case first
+str		It has a direction, to {name}.	It has a direction, to {name}.
+str		It has a direction to both ends.	It has a direction to both ends.
+str		It is an aggregation: {whole} is the whole, {part} its part.	It is an aggregation: {whole} is the whole, {part} its part.
+str		It is a composition: {whole} is the whole, {part} its part.	It is a composition: {whole} is the whole, {part} its part.
+str		Remove direction	Remove direction
+str		Remove aggregation	Remove aggregation
+str		Remove composition	Remove composition
+str		Associations · {n}	Associations · {n}
+str		This actor takes part in no use case yet.	This actor takes part in no use case yet.
+str		No actor takes part in this use case yet.	No actor takes part in this use case yet.
 str		profile not applied	profile not applied
 str		Move	Move
 str		Move {name}	Move {name}

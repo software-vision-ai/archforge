@@ -55,6 +55,11 @@ fn shop() -> (Window, Made) {
             add("card", "diagram.place", json!({ "diagram": d, "element": class, "x": x, "y": 100 }));
         }
     }
+    for (name, cmd) in [("Member", "uml.actor.add"), ("Lend", "uml.use-case.add"), ("Renew", "uml.use-case.add")] {
+        let home = if name == "Member" { "package" } else { "owner" };
+        made.insert(name, run(&mut h, cmd, json!({ home: shop, "name": name })));
+    }
+    made.insert("lends", run(&mut h, "uml.association.add", json!({ "from": made["Member"], "to": made["Lend"] })));
     made.insert("skill", run(&mut h, "skill.add", json!({ "name": "Lending rules", "body": "Be kind." })));
     select(&mut h, &[]);
     h.state_mut().state.show_explorer(Explorer::Models);
@@ -90,7 +95,7 @@ fn refused(h: &mut Window, field: &str, text: &str) {
     tap(h, Key::Enter);
 }
 
-const EDITS: [&str; 16] = [
+const EDITS: [&str; 17] = [
     "a name",
     "a dependency's name",
     "a new attribute",
@@ -105,6 +110,7 @@ const EDITS: [&str; 16] = [
     "a refused value of a stereotype",
     "a refused multiplicity of an end",
     "the modifiers of an end",
+    "another use case of an association",
     "another template of a binding",
     "a new binding",
 ];
@@ -199,6 +205,13 @@ fn opened(what: &str) -> Open {
             pressed(&mut h, "workspace.properties.end.1.read-only");
             ("workspace.properties.end.1.read-only".into(), "")
         }
+        "another use case of an association" => {
+            shown(&mut h, &made["lends"]);
+            let goal = "workspace.properties.association.use-case";
+            pressed(&mut h, goal);
+            pressed(&mut h, &format!("{goal}.1"));
+            (goal.into(), "")
+        }
         "another template of a binding" => {
             shown(&mut h, &made["binding"]);
             pressed(&mut h, &format!("{BINDING}.template"));
@@ -235,7 +248,7 @@ impl Open {
         let unwritten = |e: &&uml_relate::EndsEdit| e.role != e.written_role || e.multiplicity != e.written || e.modifiers != e.written_modifiers;
         let ends = uml.ends.as_ref().filter(unwritten).map(|e| (e.association, &e.role, &e.multiplicity, &e.modifiers));
         let cards = (&uml.member, &uml.constraint, &uml.qualifier, &uml.template, &uml.profile_edit, &uml.nary_end, &uml.nary_remove);
-        format!("{name:?} {cards:?} {:?}", (&uml.slots, &uml.object_value, &uml.stereotypes.value, ends, &uml.binding))
+        format!("{name:?} {cards:?} {:?}", (&uml.slots, &uml.object_value, &uml.stereotypes.value, ends, &uml.participation, &uml.binding))
     }
 
     fn refused(&mut self) -> bool {
@@ -317,6 +330,10 @@ fn scrolled_away(open: &mut Open) {
 fn a_refusal_scrolls_properties_back_to_the_edit_it_means() {
     all_back(except(&[NEVER_SCROLLED, BINDINGS]).into_iter().map(|what| {
         let mut open = opened(what);
+        if what == "another use case of an association" {
+            open.h.set_size(egui::vec2(1600.0, 420.0));
+            open.h.run();
+        }
         scrolled_away(&mut open);
         (what.to_string(), open)
     }));

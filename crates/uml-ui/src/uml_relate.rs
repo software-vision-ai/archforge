@@ -1338,7 +1338,7 @@ pub fn multiplicity_problem(e: &archforge_uml::members::MultiplicityError) -> St
     crate::uml_said::multiplicity_said(e.fault())
 }
 
-fn aggregation(store: &Store, end: Obj) -> usize {
+pub(crate) fn aggregation(store: &Store, end: Obj) -> usize {
     match store.get(end, archforge_uml::property::AGGREGATION) {
         Ok(archforge_mof::Value::Enum(i)) => (i as usize).min(2),
         _ => 0,
@@ -1349,6 +1349,17 @@ const AGGREGATIONS: [&str; 3] = ["none", "shared", "composite"];
 
 fn aggregation_words() -> [String; 3] {
     [tr("None"), tr("Shared"), tr("Composite")]
+}
+
+pub(crate) fn moves_hint() -> String {
+    tr("Drag a line end onto another actor or use case.")
+}
+
+pub(crate) fn hint_at(paint: &egui::Painter, p: &Palette, at: Pos2, width: f32, hint: &str) -> f32 {
+    let said = ux::galley_rows(paint, hint, types::CAPTION, p.text_muted, Some(width), 3);
+    let height = said.size().y;
+    paint.galley(at, said, p.text_muted.into());
+    at.y + (height + 12.0).max(28.0)
 }
 
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
@@ -1401,14 +1412,11 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             Some(tr("Drag the class end onto another class, the interface end onto another interface."))
         }
         Some(c) if c == archforge_uml::DEPENDENCY => Some(tr("Drag a line end onto another class or package.")),
-        _ if goals => Some(tr("Drag a line end onto another actor or use case.")),
+        _ if goals => Some(moves_hint()),
         _ => (!undrawn).then(|| tr("Drag a line end onto another class.")),
     };
     if let Some(hint) = hint {
-        let said = ux::galley_rows(&paint, &hint, types::CAPTION, p.text_muted, Some(width), 3);
-        let height = said.size().y;
-        paint.galley(pos2(r.left() + PAD, y), said, p.text_muted.into());
-        y += (height + 12.0).max(28.0);
+        y = hint_at(&paint, p, pos2(r.left() + PAD, y), width, &hint);
     }
     y = crate::uml_stereotypes::section_for(cx, ui, p, r, y, o);
     if class.is_some_and(archforge_uml::is_association) {
@@ -1472,7 +1480,6 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
     let classes = ends.map(|e| {
         store.get(e, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).map(|t| archforge_core::name_of(store, t)).unwrap_or_default()
     });
-    let participation = archforge_uml::participations::of(store, a).is_some();
     let navigable = ends.map(|e| archforge_uml::figures::navigable(store, a, e));
     let aggregations = ends.map(|e| aggregation(store, e));
     let roles = ends.map(|e| archforge_core::name_of(store, e));
@@ -1594,29 +1601,27 @@ fn ends_sections(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
         }
         let whole = aggregations[1 - i] != 0;
         let mut nav = navigable[i] && !whole;
-        if !whole && !participation {
+        if !whole {
             check_cx(cx, ui, p, pos2(r.left() + PAD, y + 6.0), &format!("{key}.navigable"), &tr("Navigable"), &mut nav);
             y += 32.0;
         }
         let mut agg = aggregations[i];
-        if !participation {
-            let field = select_field_cx(
-                cx,
-                ui,
-                p,
-                pos2(r.left() + PAD, y),
-                width,
-                &format!("{key}.aggregation"),
-                &tr("Aggregation"),
-                &words[agg],
-                menus::END_AGGREGATION.at(i),
-            );
-            y += 17.0 + FIELD + 16.0;
-            if cx.panels.menu == Some(menus::END_AGGREGATION.at(i))
-                && let Some(k) = menu_cx(cx, ui, p, field, &format!("{key}.aggregation"), &words)
-            {
-                agg = k;
-            }
+        let field = select_field_cx(
+            cx,
+            ui,
+            p,
+            pos2(r.left() + PAD, y),
+            width,
+            &format!("{key}.aggregation"),
+            &tr("Aggregation"),
+            &words[agg],
+            menus::END_AGGREGATION.at(i),
+        );
+        y += 17.0 + FIELD + 16.0;
+        if cx.panels.menu == Some(menus::END_AGGREGATION.at(i))
+            && let Some(k) = menu_cx(cx, ui, p, field, &format!("{key}.aggregation"), &words)
+        {
+            agg = k;
         }
         edit.modifiers_open[i] |= unwritten == Some(i) && cx.panels.reveal.iter().any(|(field, _)| *field == ENDS);
         let open = edit.modifiers_open[i];
