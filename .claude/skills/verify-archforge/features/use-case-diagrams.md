@@ -294,18 +294,19 @@ that own use cases and offer them.
   case diagram, or an agent's `diagram.place`, shows it there as a rectangle of 480 by 400 with square corners, «class»
   or «component» at its upper left and its name under that, and nothing else of it; a class inside a class too, whatever
   package holds it. An association class, an interface, a stereotype and every other kind are refused there, and a
-  component on a structure diagram, a person in a sentence and an agent with the reason. Once on each diagram: dropped a second time it is selected and brought
-  into view. It has no fill, so that the canvas shows through, until Appearance gives it one. It lies behind the actors,
-  the use cases, the notes and the lines, whichever was placed first: they stay in sight and are clicked, dragged and
-  renamed in it, and a click on its empty inside, or on its name, takes the boundary. It is dragged alone: what stands in
-  it stays. The Actor, Use case and Note tools and a row from Models put down in it what they do beside it. Its name is on
-  one line and ends in "…" inside the rectangle, whole on hover and for a screen reader. A double click and F2 rename the
-  class or component, with the reason of a refusal on a card of its own. Its place, size and look are this diagram's
-  alone: what the class gains never changes its size, the card of the same class on a structure diagram stays as it is,
-  and the other way round. No owner and no subject changes, and no line of the class is drawn or offered. Delete takes it
-  off the diagram alone; Shift+Delete and "Delete from the model…" ask first. Each of these is one undo step. An earlier
-  version shows it to look at only, a comparison draws it on both sides, and the minimap draws its outline. Arrange lays
-  it out beside the other figures, and does not keep use cases in it yet.
+  component on a structure diagram, a person in a sentence and an agent with the reason. Once on each diagram: dropped a
+  second time it is selected and brought into view. It has no fill, so that the canvas shows through, until Appearance
+  gives it one. It lies behind the actors, the use cases, the notes and the lines, whichever was placed first: they stay
+  in sight and are clicked, dragged and renamed in it, and a click on its empty inside, or on its name, takes the
+  boundary. It is dragged alone: what stands in it stays. The Actor, Use case and Note tools and a row from Models put
+  down in it what they do beside it. Its name is on one line and ends in "…" inside the rectangle, whole on hover and
+  for a screen reader. A double click and F2 rename the class or component, with the reason of a refusal on a card of
+  its own. Its place, size and look are this diagram's alone: what the class gains never changes its size, the card of
+  the same class on a structure diagram stays as it is, and the other way round. No owner and no subject changes, and no
+  line of the class is drawn or offered. Delete takes it off the diagram alone; Shift+Delete and "Delete from the
+  model…" ask first. Each of these is one undo step. An earlier version shows it to look at only, a comparison draws it
+  on both sides, and the minimap draws its outline. Arrange lays it out beside the other figures, and does not keep use
+  cases in it yet.
 
 ## How to get to it (user POV)
 
