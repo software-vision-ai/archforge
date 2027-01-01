@@ -611,6 +611,11 @@ str		You can drag it in from Models.	可以从“模型”中将其拖入。
 str		Choose a package	选择一个包
 str		{name} was removed. Choose another package.	{name} 已被移除。请选择另一个包。
 str		The diagram was removed, so no actor was made.	该图已被移除，因此未创建参与者。
+str		Add use case	添加用例
+str		New use case	新建用例
+str		Choose an owner	选择一个所有者
+str		{name} was removed. Choose another owner.	{name} 已被移除。请选择另一个所有者。
+str		The diagram was removed, so no use case was made.	该图已被移除，因此未创建用例。
 str		Parent package	上级包
 str		Default diagram of {package}: {diagram}	{package}的默认图：{diagram}
 str		Choose…	选择…
@@ -1290,6 +1295,7 @@ str	access	model.package	K
 str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
+str	access	model.use-case	U
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

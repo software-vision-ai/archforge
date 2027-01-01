@@ -334,6 +334,28 @@ fn the_owners_list_narrows_as_it_is_typed_into() {
 }
 
 #[test]
+fn enter_with_the_text_that_narrows_the_owners_list_moves_no_actor() {
+    let enter =
+        [true, false].map(|pressed| egui::Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    let (stays, goes) = ("Commerce platform › Services", "Commerce platform › Shop");
+    in_both_appearances(|theme| {
+        for text in [egui::Event::Text("shop".into()), egui::Event::Paste("shop".into()), egui::Event::Ime(egui::ImeEvent::Commit("shop".into()))] {
+            let (mut h, _, member) = member(theme);
+            let before = revision(&h);
+            press(&mut h, OWNER);
+            h.input_mut().events.push(text.clone());
+            h.input_mut().events.extend(enter.clone());
+            h.run();
+            assert_eq!((home(&mut h, &member).as_str(), revision(&h)), (stays, before), "{theme:?}, {text:?}: a row nobody saw is not picked");
+            let shown: Vec<String> = owners(&h).into_iter().map(|(_, said)| said).collect();
+            assert_eq!((shown, reached(&h).as_deref()), (vec![goes.to_string()], Some(goes)), "{theme:?}, {text:?}: the list shows what it found");
+            tap(&mut h, Key::Enter);
+            assert_eq!((home(&mut h, &member).as_str(), revision(&h)), (goes, before + 1), "{theme:?}, {text:?}: the next Enter picks it");
+        }
+    });
+}
+
+#[test]
 fn the_owners_list_stays_with_its_packages_while_an_agent_changes_them() {
     let (mut h, made, member) = member(ThemeKind::Light);
     let stays = "Commerce platform › Services";

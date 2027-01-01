@@ -23,13 +23,13 @@ pub(super) const NAME_REFUSED: &str = "workspace.new-actor.name.refused";
 pub(super) const PACKAGE_REFUSED: &str = "workspace.new-actor.package.refused";
 pub(super) const HELD: &str = "workspace.new-actor.held";
 
-const SERVICES: &str = "Commerce platform › Services";
-const ROOMS: &str = "Commerce platform › Services › Rooms";
-const SHOP: &str = "Commerce platform › Shop";
+pub(super) const SERVICES: &str = "Commerce platform › Services";
+pub(super) const ROOMS: &str = "Commerce platform › Services › Rooms";
+pub(super) const SHOP: &str = "Commerce platform › Shop";
 
-type Made = BTreeMap<&'static str, String>;
+pub(super) type Made = BTreeMap<&'static str, String>;
 
-fn diagram_of(h: &mut Harness<'static, Shell>, element: &str, name: &str) -> String {
+pub(super) fn diagram_of(h: &mut Harness<'static, Shell>, element: &str, name: &str) -> String {
     let d = run(h, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": element, "name": name }));
     archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
     h.run();
@@ -47,7 +47,7 @@ fn use_cases(theme: ThemeKind) -> (Harness<'static, Shell>, Made, String) {
     use_cases_in(theme, SIZE)
 }
 
-fn free_spot(h: &Harness<'static, Shell>) -> Pos2 {
+pub(super) fn free_spot(h: &Harness<'static, Shell>) -> Pos2 {
     let canvas = rect_of(h, "workspace.canvas");
     canvas.center() + canvas.size() * vec2(-0.1, 0.15)
 }
@@ -65,11 +65,11 @@ pub(super) fn is_open(h: &Harness<'static, Shell>) -> bool {
     ids(h).iter().any(|id| id == NAME)
 }
 
-fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
+pub(super) fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
 }
 
-fn value(h: &Harness<'static, Shell>, id: &str) -> String {
+pub(super) fn value(h: &Harness<'static, Shell>, id: &str) -> String {
     use egui_kittest::kittest::NodeT as _;
     let id = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
     let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id).expect("it is drawn");
@@ -97,14 +97,14 @@ fn actors(h: &mut Harness<'static, Shell>) -> Vec<(String, String)> {
     answer["actors"].as_array().unwrap().iter().map(|a| (path(a), a["name"].as_str().unwrap().to_string())).collect()
 }
 
-fn figures(h: &mut Harness<'static, Shell>, diagram: &str) -> Vec<(String, f64, f64, f64, f64)> {
+pub(super) fn figures(h: &mut Harness<'static, Shell>, diagram: &str) -> Vec<(String, f64, f64, f64, f64)> {
     let answer = agent(h, "diagram.get", json!({ "diagram": diagram }));
     let side = |n: &Json, key: &str| n[key].as_f64().unwrap();
     let nodes = answer["nodes"].as_array().unwrap();
     nodes.iter().map(|n| (n["title"].as_str().unwrap_or_default().into(), side(n, "x"), side(n, "y"), side(n, "width"), side(n, "height"))).collect()
 }
 
-fn undo_label(h: &Harness<'static, Shell>) -> Option<String> {
+pub(super) fn undo_label(h: &Harness<'static, Shell>) -> Option<String> {
     h.state().session.as_ref().unwrap().undo_label().map(str::to_string)
 }
 
@@ -113,11 +113,15 @@ pub(super) fn taken(name: &str) -> String {
 }
 
 pub(super) fn rows(h: &Harness<'static, Shell>) -> Vec<(String, String)> {
+    rows_under(h, PACKAGE)
+}
+
+pub(super) fn rows_under(h: &Harness<'static, Shell>, list: &str) -> Vec<(String, String)> {
     use egui_kittest::kittest::NodeT as _;
     let items = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::MenuItem;
     let said: Vec<(egui::Rect, String)> =
         h.root().children_recursive().filter(items).map(|n| (n.rect(), n.accesskit_node().label().unwrap_or_default())).collect();
-    let row = |id: &String| id.strip_prefix(&format!("{PACKAGE}.")).is_some_and(|n| n.parse::<usize>().is_ok());
+    let row = |id: &String| id.strip_prefix(&format!("{list}.")).is_some_and(|n| n.parse::<usize>().is_ok());
     let at = |id: &str| said.iter().find(|(place, _)| place.contains(rect_of(h, id).center())).map(|(_, said)| said.clone());
     ids(h).into_iter().filter(row).map(|id| (id.clone(), at(&id).unwrap_or_else(|| panic!("{id} says nothing")))).collect()
 }
@@ -133,13 +137,17 @@ fn pick(h: &mut Harness<'static, Shell>, path: &str) {
     press(h, &id.clone());
 }
 
-fn as_before(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::Rows, label: &Option<String>, at: &str) {
+pub(super) fn as_before(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::Rows, label: &Option<String>, at: &str) {
     assert!(*rows_now(h) == *rows, "{at}: the model is as it was");
     assert_eq!(undo_label(h), *label, "{at}: and so is the undo list");
 }
 
 pub(super) fn back_on_the_canvas(h: &Harness<'static, Shell>, at: &str) {
-    assert!(!is_open(h), "{at}: the form is closed");
+    closed(h, NAME, at);
+}
+
+pub(super) fn closed(h: &Harness<'static, Shell>, name: &str, at: &str) {
+    assert!(!ids(h).iter().any(|id| id == name), "{at}: the form is closed");
     let canvas = &h.state().canvas;
     assert_eq!((canvas.tool, canvas.focused), (Tool::Select, true), "{at}");
     assert_eq!(h.ctx.memory(|m| m.focused()), None, "{at}: no field has the keyboard");
@@ -617,9 +625,10 @@ fn an_older_version_sets_the_form_aside_until_current_work_is_back() {
     assert_eq!((figures(&mut h, &d).len(), is_open(&h)), (1, false));
 }
 
-const SWITCHES: [&str; 4] = ["another branch", "another branch, begun before the form opened", "a restore", "a restore of the version shown"];
+pub(super) const SWITCHES: [&str; 4] =
+    ["another branch", "another branch, begun before the form opened", "a restore", "a restore of the version shown"];
 
-type Window = Harness<'static, Shell>;
+pub(super) type Window = Harness<'static, Shell>;
 
 pub(super) fn restored(h: &mut Window, host: &SavingHost, there: std::sync::Arc<archforge_mof::rows::Rows>) {
     host.reads.lock().unwrap().remove(0).1.send(Ok(there)).unwrap();
@@ -630,18 +639,28 @@ pub(super) fn restored(h: &mut Window, host: &SavingHost, there: std::sync::Arc<
 }
 
 fn switched(way: &str, there: impl Fn(&mut Window, &Made, &str), fill: impl Fn(&mut Window)) -> (Window, String) {
+    switched_with([TOOL, HELD], || use_cases(ThemeKind::Light), way, there, fill)
+}
+
+pub(super) fn switched_with(
+    [tool, busy]: [&str; 2],
+    start: impl Fn() -> (Window, Made, String),
+    way: &str,
+    there: impl Fn(&mut Window, &Made, &str),
+    fill: impl Fn(&mut Window),
+) -> (Window, String) {
     let there = {
-        let (mut h, made, d) = use_cases(ThemeKind::Light);
+        let (mut h, made, d) = start();
         there(&mut h, &made, &d);
         rows_now(&h)
     };
-    let (mut h, _, d) = use_cases(ThemeKind::Light);
+    let (mut h, _, d) = start();
     let host = std::sync::Arc::new(SavingHost::default());
     h.state_mut().services.projects = Some(host.clone());
     let next_id = h.state().services.ids.clone().unwrap();
     let not_the_ids_made_there = 100;
     (0..not_the_ids_made_there).for_each(|_| _ = next_id());
-    press(&mut h, TOOL);
+    press(&mut h, tool);
     match way {
         "another branch, begun before the form opened" => begin_hold(&mut h, "a switch refused"),
         "a restore of the version shown" => begin_hold(&mut h, "a version read"),
@@ -656,13 +675,13 @@ fn switched(way: &str, there: impl Fn(&mut Window, &Made, &str), fill: impl Fn(&
     if way == "a restore of the version shown" {
         host.reads.lock().unwrap().remove(0).1.send(Ok(rows_now(&h))).unwrap();
         h.steps(4);
-        assert!(h.state().viewing().is_some() && !is_open(&h), "{way}");
+        assert!(h.state().viewing().is_some() && ids(&h).iter().all(|id| !id.ends_with(".create")), "{way}");
     }
     if way.starts_with("a restore") {
         h.state_mut().restore_version("c1", "2026-11-06T15:05:00Z").unwrap();
         h.steps(3);
     }
-    read_out(&h, "The project is busy", HELD);
+    read_out(&h, "The project is busy", busy);
     if way.starts_with("a restore") {
         restored(&mut h, &host, there);
     } else {
@@ -748,7 +767,7 @@ fn a_diagram_that_is_not_there_after_a_switch_closes_the_form_and_says_so() {
     }
 }
 
-fn a_project_with_goals(h: &mut Window) -> String {
+pub(super) fn a_project_with_goals(h: &mut Window) -> String {
     let root = run(h, "uml.model.root", json!({}));
     run(h, "uml.package.add", json!({ "name": "Desk" }));
     let d = diagram_of(h, &root, "Goals");
@@ -756,7 +775,7 @@ fn a_project_with_goals(h: &mut Window) -> String {
     d
 }
 
-fn goes_to(h: &mut Window, project: &archforge_ui_egui::Opened) {
+pub(super) fn goes_to(h: &mut Window, project: &archforge_ui_egui::Opened) {
     h.state_mut().open_project(project.clone());
     h.run_steps(8);
 }
@@ -938,7 +957,7 @@ fn keys_pressed_in_one_frame_do_what_they_do_one_by_one() {
     assert_eq!((is_open(&h), actors(&mut h)), (false, vec![(SHOP.to_string(), "Member".to_string())]));
 }
 
-fn wheel(h: &mut Harness<'static, Shell>, at: Pos2, dy: f32) {
+pub(super) fn wheel(h: &mut Harness<'static, Shell>, at: Pos2, dy: f32) {
     h.event(Event::PointerMoved(at));
     let (unit, phase, source) = (egui::MouseWheelUnit::Point, egui::TouchPhase::Move, egui::MouseWheelSource::Wheel);
     h.event(Event::MouseWheel { unit, delta: vec2(0.0, dy), modifiers: Modifiers::NONE, phase, source });

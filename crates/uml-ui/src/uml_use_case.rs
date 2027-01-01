@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::uml_classifier::Classifier;
 use crate::uml_figures::{self, Figure};
-use crate::uml_new_actor;
+use crate::uml_new_element::{self, ACTOR, USE_CASE};
 use crate::uml_ui::{UmlKind, UmlUi, home_name, new_package};
 use crate::ux::{Icon, Palette, icons};
 
@@ -40,11 +40,17 @@ impl DiagramKind for UmlUseCaseKind {
     }
 
     fn tools(&self) -> &'static [KindTool] {
-        &[KindTool { key: uml_new_actor::TOOL, icon: &icons::ACTOR, hint: "Actor", use_: ToolUse::Place, chevron: None, also: &[], wide: false }]
+        &[
+            KindTool { key: ACTOR, icon: &icons::ACTOR, hint: "Actor", use_: ToolUse::Place, chevron: None, also: &[], wide: false },
+            KindTool { key: USE_CASE, icon: &icons::USE_CASE_DIAGRAM, hint: "Use case", use_: ToolUse::Place, chevron: None, also: &[], wide: false },
+        ]
     }
 
     fn menu_rows(&self) -> &'static [&'static [ModelRow]] {
-        &[&[ModelRow { key: "model.actor", word: || tr("Actor"), tool: Tool::Place(uml_new_actor::TOOL), choice: None }]]
+        &[&[
+            ModelRow { key: "model.actor", word: || tr("Actor"), tool: Tool::Place(ACTOR), choice: None },
+            ModelRow { key: "model.use-case", word: || tr("Use case"), tool: Tool::Place(USE_CASE), choice: None },
+        ]]
     }
 
     fn word(&self) -> String {
@@ -157,8 +163,8 @@ impl DiagramKind for UmlUseCaseKind {
         archforge_shell_api::editing::place_with_lines_cx(cx, d, shown, at, None, &[], &archforge_uml::UmlNotation, &figure.place_step());
     }
 
-    fn place(&self, cx: &mut Ctx, _: &'static str, d: Obj, x: f64, y: f64) {
-        uml_new_actor::open(cx, d, (x, y));
+    fn place(&self, cx: &mut Ctx, tool: &'static str, d: Obj, x: f64, y: f64) {
+        uml_new_element::open(cx, tool, d, (x, y));
     }
 
     fn connect(&self, _: &mut Ctx, _: &'static str, _: Obj, _: Uuid, _: Uuid) {}

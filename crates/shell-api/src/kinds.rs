@@ -110,6 +110,7 @@ pub enum Home {
     Made(Obj),
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct OwnerFace {
     pub icon: &'static Icon,
     pub word: String,

@@ -2372,7 +2372,8 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
   an association that is no class own none.
 - **Make one.** Right-click the owner in **Models** (or select it and press ⇧F10) and choose **New ▸ Use
   case** on a package, or **New inside Desk ▸ Use case** on a class *Desk* or any other owner. Its name is
-  ready to type. **+** in **Models** adds one to the package of what is selected.
+  ready to type. **+** in **Models** adds one to the package of what is selected. The **Use case** tool of a
+  UML use case diagram makes one and shows it there at once.
 - **Name.** Two use cases of one owner need different names, whatever the capitals. A use case may be
   named like a class beside it, or like a use case of another owner.
 - **Properties** hold its **Name**, its **Description**, its **Owner** with the whole path, and its
@@ -2437,12 +2438,31 @@ before it says how many diagrams show it. Undo brings it back with all its figur
 
 ### Use cases on a use case diagram
 
-Drag a use case from **Models** onto a UML use case diagram to show it there. It stands where you let go, an
+To make a use case on a UML use case diagram, choose the **Use case** tool in the toolbar, or **Use case** in the
+**Model** menu, and click where its ellipse goes. **New use case** opens.
+
+<!-- picture: workspace-new-use-case light | New use case over a use case diagram: Name with the suggested Use case 1 selected, Owner with Commerce platform › Services · Package, Cancel and Create -->
+
+1. Type its **Name** over the one suggested: the goal it names, such as *Lend a book*. A name you typed stays; the
+   suggested one changes to a free name when you choose another owner.
+2. Choose its **Owner**. It starts as the package the diagram is of or, for a diagram of a class or another
+   element, as the nearest package around that. The list shows every package and every class or other element that
+   may own a use case, each by its whole path and its kind. Typing shortens it, by the path or by the kind.
+3. Choose **Create** or press Enter in **Name**. The use case is under its owner in **Models**, and its ellipse
+   stands where you clicked, selected. Both are one undo step.
+
+<!-- picture: workspace-new-use-case-owners dark | The Owner list of New use case: packages, classes, actors, use cases and an enumeration, each with its icon, its whole path and its kind -->
+
+The form works as **New actor** does, see [Actors on a use case diagram](#actors-on-a-use-case-diagram): a name that
+another use case of the owner has is refused under **Name**, **Cancel** or Escape makes nothing, and an agent may
+go on working while it is open.
+
+Drag a use case from **Models** onto a UML use case diagram to show one that is there already. It stands where you let go, an
 ellipse with its name inside. The use case may belong to any package, class or other owner, and it stays with
 that owner: a diagram only shows it. The same use case may stand on as many use case diagrams as you like, once
 on each. Dropped on a diagram that shows it already, it is not added again: the ellipse that is there is selected
 and brought into view, and the canvas says *Already on this diagram*. A UML structure diagram shows no use cases
-and says so on the canvas. The toolbar has no tool for a use case yet, so make it in **Models** first.
+and says so on the canvas.
 
 <!-- picture: workspace-use-case-figures light | A use case diagram with the actor Member and three use cases: Lend a book, selected, with a note linked to it, Check a book out, and one whose long name takes three lines and ends in … -->
 
@@ -3374,7 +3394,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor takes no part in a relationship yet. |
-| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and shown on any number of UML use case diagrams as an ellipse. An agent moves them and sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
+| Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. An agent moves them and sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

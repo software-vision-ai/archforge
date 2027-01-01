@@ -488,15 +488,38 @@ pub fn path_select_field_cx(
     parts: &[String],
     menu: MenuId,
 ) -> Rect {
+    owner_select_field_cx(cx, ui, p, at, width, id, label, parts, "", menu)
+}
+
+#[allow(clippy::too_many_arguments, reason = "a select is drawn at its place, from its label and what is chosen")]
+pub fn owner_select_field_cx(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    at: egui::Pos2,
+    width: f32,
+    id: &str,
+    label: &str,
+    parts: &[String],
+    kind: &str,
+    menu: MenuId,
+) -> Rect {
     let paint = ui.painter();
-    let path = parts.join(PATH_SEP);
+    let whole = widgets::row_name([parts.join(PATH_SEP).as_str(), kind]);
     ux::text(paint, at, label, types::CAPTION, p.text_secondary, Some(width.max(0.0)));
     let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width.max(0.0), FIELD));
     paint.rect_filled(field, 6.0, p.field);
-    ux::text_mid_front(paint, field.left() + 8.0, field.center().y, parts, PATH_SEP, types::SMALL, p.text, (width - 36.0).max(0.0));
-    ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {path}"));
-    let resp = if path.is_empty() { resp } else { resp.on_hover_text(&path) };
+    let room = (width - 36.0).max(0.0);
+    let after = (!kind.is_empty()).then(|| ux::galley(paint, &format!(" · {kind}"), types::SMALL, p.text, Some(room / 2.0)));
+    let (x, y) = (field.left() + 8.0, field.center().y);
+    let left = room - after.as_ref().map_or(0.0, |after| after.size().x);
+    let (path, _) = ux::text_mid_front(paint, x, y, parts, PATH_SEP, types::SMALL, p.text, left);
+    if let Some(after) = after {
+        paint.galley(pos2(path.right(), path.top()), after, p.text.into());
+    }
+    ux::icon_mid(paint, pos2(field.right() - 14.0, y), &icons::CHEVRON_DOWN, p.text_secondary);
+    let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {whole}"));
+    let resp = if whole.is_empty() { resp } else { resp.on_hover_text(&whole) };
     focus_ring(paint, p, field, 6.0, &resp);
     select_pressed(cx, ui, &resp, menu);
     field
@@ -782,7 +805,7 @@ pub fn menu_reach(panels: &mut State, id: &str, reached: Option<usize>) {
 }
 
 fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>, unseen: bool) -> (Option<usize>, Rect) {
-    let width = menu_width(ui, anchor, menu.widest + TICK);
+    let width = menu_width(ui, anchor, menu.widest + TICK + if menu.icons.is_empty() { 0.0 } else { ROW_ICON });
     let head = if menu.line.is_empty() { 0.0 } else { FILTER_LINE };
     let none = (menu.items.is_empty() && !menu.none.is_empty())
         .then(|| ux::galley_rows(ui.painter(), menu.none, types::SMALL, p.text_muted, Some((width - 28.0).max(0.0)), 4));
