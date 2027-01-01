@@ -559,13 +559,15 @@ fn an_end_dropped_where_it_may_not_end_stays() {
         ];
         for (end, what, to, next, refused) in cases {
             select(&mut h, &[&line]);
-            h.state_mut().canvas.notice = None;
+            let earlier = Some("an earlier refusal".to_string());
+            h.state_mut().canvas.notice = earlier.clone();
             let before = revision(&h);
             let mut said = Vec::new();
             let handle = end_handle(&h, end);
             held(&mut h, handle, &[to], |h| said = painted(h));
             assert!(next.is_empty() || said.iter().any(|t| t.contains(next)), "{theme:?} {end} on {what}: {said:?}");
             assert_eq!(notice(&h).is_some(), refused, "{theme:?} {end} on {what}: {:?}, {said:?}", notice(&h));
+            assert_ne!(notice(&h), earlier, "{theme:?} {end} on {what}");
             assert_eq!((rows_now(&h), revision(&h)), (rows.clone(), before), "{theme:?} {end} on {what}: nothing is changed");
             select(&mut h, &[]);
             assert_eq!(drawn(&h, &d, &edge).0, was, "{theme:?} {end} on {what}: the line is back where it was");

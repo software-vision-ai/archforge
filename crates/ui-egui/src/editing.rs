@@ -722,6 +722,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             shell.cx(|cx| kind.place_label(cx, d, element, x, y));
         }
         Gesture::Reconnect { element, source, at, .. } => {
+            shell.canvas.notice = None;
             let Some(kind) = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d)) else { return };
             if let Some(to_node) = node_at(shell, view, d, pointer) {
                 shell.cx(|cx| kind.reconnect(cx, element, source, to_node, at));
