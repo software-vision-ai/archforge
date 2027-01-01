@@ -75,8 +75,8 @@ links, opened whole by a double click, its
 n-ary diamonds, legs and hint,
 and runs its package navigation, whose state is UML's own; and its rows of the Model menu, as
 data (`kinds::ModelRow`: the row's id, its word, the tool it arms and the choice of the tool's
-popover it makes first), from which `model_menu` makes the menu's entries, Note after them, and Link
-note where a diagram of the kind can show something to link a note to;
+popover it makes first), from which `model_menu` makes the menu's entries, a row two kinds offer under one id being the
+open diagram's, Note after them, and Link note where a diagram of the kind can show something to link a note to;
 and ER's, in its screens crate (`archforge-er-ui`), whose entity menu adds a table's related
 tables, new column and collapse); a click
 selects what it hits; `effective_view` (399-A): on a diagram whose kind shows Effective contents

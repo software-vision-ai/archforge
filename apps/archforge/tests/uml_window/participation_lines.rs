@@ -1,17 +1,17 @@
 use super::actor_figures::{Window, added_goal, held, id, name_id, node_id, note, notice, open, place, redo, revision, selected, undo_label};
-use super::actors::{added, agent};
+use super::actors::{added, agent, row};
 use super::effective::cut_short;
 use super::toolbars::press;
-use super::use_case_contexts::{SIZE, doc, library, run, select, tap, undo};
+use super::use_case_contexts::{SIZE, doc, library, reopened, run, select, tap, undo, with_store};
 use super::*;
 use archforge_diagram::figure::EndMark;
-use archforge_mof::Obj;
+use archforge_mof::{Obj, Store, Value};
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::state::{Explorer, Panel};
 use archforge_ui_egui::testing::unnamed;
 use archforge_ui_egui::ux::palette;
 use archforge_uml as u;
-use egui::{Key, Pos2, vec2};
+use egui::{Key, Pos2, Rect, vec2};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
@@ -244,6 +244,27 @@ fn an_association_is_drawn_from_either_figure() {
 }
 
 #[test]
+fn a_line_is_drawn_from_the_handle_beside_a_selected_figure() {
+    const HANDLE: &str = "workspace.canvas.adorn.connect";
+    in_both_appearances(|theme| {
+        let Lending { mut h, made, nodes, d } = lending(theme, SIZE);
+        for (from, to, elsewhere) in [("Member", "Lend a book", TO_GOAL), ("Renew", "Clerk", TO_ACTOR)] {
+            let before = edges(&mut h, &d).len();
+            select(&mut h, &[&made[from]]);
+            let (handle, empty) = (rect_of(&h, HANDLE).center(), rect_of(&h, "workspace.canvas").min + vec2(20.0, 20.0));
+            drag(&mut h, handle, empty);
+            assert_eq!((notice(&h).as_deref(), edges(&mut h, &d).len()), (Some(elsewhere), before), "{theme:?} {from}");
+            select(&mut h, &[&made[from]]);
+            let (handle, onto) = (rect_of(&h, HANDLE).center(), on(&h, &nodes[to]));
+            drag(&mut h, handle, onto);
+            let lines = edges(&mut h, &d);
+            assert_eq!((notice(&h), lines.len()), (None, before + 1), "{theme:?} {from}");
+            assert!(lines.iter().any(|l| selected(&h) == [text(&l["element"])]), "{theme:?} {from}: the line is selected");
+        }
+    });
+}
+
+#[test]
 fn a_line_is_drawn_at_every_zoom_between_figures_of_every_size() {
     let sizes: [(&str, [f64; 4], [f64; 4]); 6] = [
         ("as made", [60.0, 60.0, 74.0, 107.0], [360.0, 40.0, 170.0, 70.0]),
@@ -444,4 +465,516 @@ fn escape_gives_a_dragged_line_up() {
     h.event(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
     h.run();
     assert_eq!((rows_now(&h), notice(&h), h.state().canvas.tool), (before, None, Tool::Select));
+}
+
+fn associated(h: &mut Window, d: &str, (from, to): (&str, &str), nodes: [&str; 2]) -> (String, String) {
+    let line = run(h, "uml.association.add", json!({ "from": from, "to": to }));
+    let edge = json!({ "diagram": d, "element": line, "source": nodes[0], "target": nodes[1] });
+    let edge = agent(h, "diagram.connect", edge)["id"].as_str().unwrap().to_string();
+    h.run();
+    (line, edge)
+}
+
+fn lent(l: &mut Lending) -> (String, String) {
+    let (made, nodes, d) = (&l.made, &l.nodes, l.d.clone());
+    associated(&mut l.h, &d, (&made["Member"], &made["Lend a book"]), [&nodes["Member"], &nodes["Lend a book"]])
+}
+
+fn end_handle(h: &Window, end: &str) -> Pos2 {
+    rect_of(h, &format!("workspace.canvas.line-end.{end}")).center()
+}
+
+fn middle(points: &[Pos2]) -> Pos2 {
+    let (a, b) = points.windows(2).map(|w| (w[0], w[1])).max_by(|a, b| a.0.distance(a.1).total_cmp(&b.0.distance(b.1))).unwrap();
+    a + (b - a) / 2.0
+}
+
+#[test]
+fn an_end_dragged_onto_another_figure_moves_it() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, edge) = lent(&mut l);
+        let Lending { mut h, made, nodes, d } = l;
+        let other = run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Shop"], "name": "Other" }));
+        let there =
+            ["Member", "Lend a book", "Clerk"].map(|name| (name, place(&mut h, &other, &made[name], 60, if name == "Clerk" { 400 } else { 60 })));
+        agent(&mut h, "diagram.move", json!({ "nodes": [there[1].1], "dx": 400, "dy": 0 }));
+        agent(&mut h, "diagram.connect-all", json!({ "diagram": other }));
+        agent(&mut h, "diagram.route", json!({ "edge": edge, "points": [{ "x": 300, "y": 30 }] }));
+        agent(&mut h, "diagram.style", json!({ "ids": [edge], "stroke": "#C25E0A", "line": 3, "routing": "straight" }));
+        agent(&mut h, "uml.relationship.rename", json!({ "relationship": line, "name": "borrows" }));
+        h.run();
+        let shown = |h: &mut Window, d: &str| edges(h, d).into_iter().map(|e| (text(&e["source"]), text(&e["target"]))).collect::<Vec<_>>();
+        let kept = |h: &mut Window| {
+            let e = edges(h, &d).remove(0);
+            (e["id"].clone(), e["element"].clone(), e["style"].clone(), e["title"].clone())
+        };
+        let before = (kept(&mut h), rows_now(&h));
+        for (end, onto, ends) in [("source", "Clerk", ("Clerk", "Lend a book")), ("target", "Reserve", ("Member", "Reserve"))] {
+            select(&mut h, &[&line]);
+            let source = text(&edges(&mut h, &d)[0]["source"]);
+            let handle = end_handle(&h, if source == nodes["Member"] { end } else { if end == "source" { "target" } else { "source" } });
+            let to = on(&h, &nodes[onto]);
+            let mut said = false;
+            held(&mut h, handle, &[to], |h| said = painted_has(h, "Let go to move this end here"));
+            assert!(said, "{theme:?} {end}");
+            assert_eq!((notice(&h), undo_label(&h).as_deref()), (None, Some("Reconnect relationship")), "{theme:?} {end}");
+            assert_eq!(joined(&h, &line), (ends.0.to_string(), ends.1.to_string()), "{theme:?} {end}");
+            let pair = [(nodes[ends.0].clone(), nodes[ends.1].clone())];
+            assert!(shown(&mut h, &d) == pair || shown(&mut h, &d) == [(pair[0].1.clone(), pair[0].0.clone())], "{theme:?} {end}");
+            assert_eq!(kept(&mut h), before.0, "{theme:?} {end}: the same line in the same look");
+            assert_eq!(shown(&mut h, &other).len(), usize::from(onto == "Clerk"), "{theme:?} {end}: it follows where both ends are shown");
+            assert_eq!(selected(&h), std::slice::from_ref(&line), "{theme:?} {end}");
+            select(&mut h, &[]);
+            drawn(&h, &d, &edge);
+            undo(&mut h);
+            assert_eq!(rows_now(&h), before.1, "{theme:?} {end}: one undo step");
+        }
+    });
+}
+
+#[test]
+fn an_end_dropped_where_it_may_not_end_stays() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, edge) = lent(&mut l);
+        let Lending { mut h, made, nodes, d } = l;
+        associated(&mut h, &d, (&made["Clerk"], &made["Lend a book"]), [&nodes["Clerk"], &nodes["Lend a book"]]);
+        let paper = note(&mut h, &d, (560, 330));
+        agent(&mut h, "diagram.route", json!({ "edge": edge, "points": [{ "x": 300, "y": 30 }] }));
+        h.run();
+        let (rows, was) = (rows_now(&h), drawn(&h, &d, &edge).0);
+        let gap = on(&h, &nodes["Member"]) + vec2(110.0, 110.0);
+        let taken = "Member is associated with Lend a book already";
+        let (goal, actor) = ("Drop this end on another use case", "Drop this end on another actor");
+        let cases = [
+            ("source", "the pair of Clerk", on(&h, &nodes["Clerk"]), actor, true),
+            ("source", "a goal", on(&h, &nodes["Renew"]), actor, true),
+            ("target", "an actor", on(&h, &nodes["Guest"]), goal, true),
+            ("source", "a note", on(&h, &paper), actor, false),
+            ("target", "a note", on(&h, &paper), goal, false),
+            ("target", "the canvas", gap, goal, false),
+            ("source", "its own figure", on(&h, &nodes["Member"]), "", false),
+            ("target", "its own figure", on(&h, &nodes["Lend a book"]), "", false),
+        ];
+        for (end, what, to, next, refused) in cases {
+            select(&mut h, &[&line]);
+            h.state_mut().canvas.notice = None;
+            let before = revision(&h);
+            let mut said = Vec::new();
+            let handle = end_handle(&h, end);
+            held(&mut h, handle, &[to], |h| said = painted(h));
+            assert!(next.is_empty() || said.iter().any(|t| t.contains(next)), "{theme:?} {end} on {what}: {said:?}");
+            assert_eq!(notice(&h).is_some(), refused, "{theme:?} {end} on {what}: {:?}, {said:?}", notice(&h));
+            assert_eq!((rows_now(&h), revision(&h)), (rows.clone(), before), "{theme:?} {end} on {what}: nothing is changed");
+            select(&mut h, &[]);
+            assert_eq!(drawn(&h, &d, &edge).0, was, "{theme:?} {end} on {what}: the line is back where it was");
+        }
+        assert!(!painted(&h).iter().any(|t| t == taken), "{theme:?}");
+    });
+}
+
+#[test]
+fn a_line_follows_its_figures_wherever_it_is_shown() {
+    let mut l = lending(ThemeKind::Light, SIZE);
+    let (_, edge) = lent(&mut l);
+    let Lending { mut h, made, nodes, d } = l;
+    let other = run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Shop"], "name": "Other" }));
+    for (name, x) in [("Member", 60), ("Lend a book", 420)] {
+        place(&mut h, &other, &made[name], x, 200);
+    }
+    agent(&mut h, "diagram.connect-all", json!({ "diagram": other }));
+    let second = text(&edges(&mut h, &other)[0]["id"]);
+    let both = |h: &mut Window, what: &str| {
+        for (d, edge) in [(&other, &second), (&d, &edge)] {
+            open(h, d);
+            select(h, &[]);
+            let line = drawn(h, d, edge).0;
+            assert!(line.len() > 1, "{what}");
+        }
+    };
+    both(&mut h, "as made");
+    let was = drawn(&h, &d, &edge).0;
+    let (from, by) = (on(&h, &nodes["Member"]), vec2(30.0, 180.0));
+    drag(&mut h, from, from + by);
+    both(&mut h, "moved by hand");
+    assert_ne!(drawn(&h, &d, &edge).0, was);
+    let corner = rect_of(&h, &node_id(&nodes["Lend a book"])).right_bottom();
+    select(&mut h, &[&made["Lend a book"]]);
+    drag(&mut h, corner, corner + vec2(120.0, 60.0));
+    both(&mut h, "resized by hand");
+    for (command, what, name) in [
+        ("uml.actor.rename", json!({ "actor": made["Member"], "name": LONG }), LONG),
+        ("uml.use-case.rename", json!({ "use_case": made["Lend a book"], "name": LONG }), LONG),
+        ("uml.use-case.move", json!({ "use_case": made["Lend a book"], "owner": made["Desk"] }), "moved into a class"),
+        ("uml.actor.move", json!({ "actor": made["Member"], "package": made["Rooms"] }), "moved into another package"),
+    ] {
+        agent(&mut h, command, what);
+        both(&mut h, name);
+        assert_eq!((edges(&mut h, &d).len(), edges(&mut h, &other).len()), (1, 1), "{name}");
+    }
+}
+
+#[test]
+fn a_line_is_used_as_a_line_between_classes() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, edge) = lent(&mut l);
+        let Lending { mut h, d, nodes, .. } = l;
+        let p = palette(theme.is_dark());
+        let accent = egui::Color32::from(p.accent);
+        let plain = drawn(&h, &d, &edge);
+        let at = middle(&plain.0);
+        h.event(egui::Event::PointerMoved(at));
+        h.run();
+        assert_eq!(drawn(&h, &d, &edge).2, accent, "{theme:?}: hovered");
+        click(&mut h, at);
+        assert_eq!(selected(&h), std::slice::from_ref(&line), "{theme:?}: selected by a click");
+
+        agent(&mut h, "diagram.style", json!({ "ids": [edge], "stroke": "#C25E0A", "line": 4 }));
+        h.event(egui::Event::PointerMoved(egui::pos2(5.0, 5.0)));
+        select(&mut h, &[]);
+        let styled = drawn(&h, &d, &edge);
+        assert_eq!((styled.1, styled.2), (4.0, egui::Color32::from_rgb(0xC2, 0x5E, 0x0A)), "{theme:?}: its own look");
+        undo(&mut h);
+
+        agent(&mut h, "diagram.label", json!({ "edge": edge, "kind": "name", "at": "middle" }));
+        for name in ["borrows", "本を借りる", LONG] {
+            agent(&mut h, "uml.relationship.rename", json!({ "relationship": line, "name": name }));
+            let called = |t: &str| t == name || t.strip_suffix('…').is_some_and(|start| name.starts_with(start) && !start.is_empty());
+            let labels: Vec<Rect> = text_boxes(&h).into_iter().filter(|(t, _)| called(t)).map(|(_, at)| at).collect();
+            assert!(labels.iter().any(|label| label.expand(30.0).contains(at)), "{theme:?}: {name} at {labels:?} by {at:?}");
+            undo(&mut h);
+        }
+
+        let segment = middle(&drawn(&h, &d, &edge).0);
+        select(&mut h, &[&line]);
+        let before = rows_now(&h);
+        drag(&mut h, segment, segment + vec2(24.0, 40.0));
+        assert_ne!(rows_now(&h), before, "{theme:?}: it bends");
+        drawn_again(&mut h, &d, &edge);
+        undo(&mut h);
+        assert_eq!(rows_now(&h), before, "{theme:?}: one undo step");
+
+        let paper = note(&mut h, &d, (300, 260));
+        press(&mut h, "workspace.tools.link");
+        let (from, to) = (on(&h, &paper), middle(&drawn(&h, &d, &edge).0));
+        drag(&mut h, from, to);
+        let all = edges(&mut h, &d);
+        let link = all.iter().find(|e| e["element"].is_null()).unwrap_or_else(|| panic!("{theme:?}: a link of {all:?}, {:?}", notice(&h)));
+        assert!([&link["source"], &link["target"]].contains(&&json!(edge)), "{theme:?}: the note is linked to the line: {link:?}");
+        let (from, before) = (on(&h, &nodes["Member"]), rows_now(&h));
+        drag(&mut h, from, from + vec2(0.0, 90.0));
+        assert_eq!(edges(&mut h, &d).len(), 2, "{theme:?}: and follows it");
+        undo(&mut h);
+        assert_eq!(rows_now(&h), before, "{theme:?}");
+    });
+}
+
+fn drawn_again(h: &mut Window, d: &str, edge: &str) {
+    select(h, &[]);
+    drawn(h, d, edge);
+}
+
+#[test]
+fn a_line_is_taken_off_the_diagram_or_out_of_the_model() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (line, edge) = lent(&mut l);
+        let Lending { mut h, d, nodes, made, .. } = l;
+        let figures = nodes.len();
+        let before = rows_now(&h);
+        agent(&mut h, "diagram.disconnect", json!({ "edge": edge }));
+        assert_eq!((edges(&mut h, &d).len(), associations(&h).len()), (0, 1), "{theme:?}: off the diagram alone");
+        undo(&mut h);
+        for way in ["the key", "an agent", "an end"] {
+            let at = middle(&drawn(&h, &d, &edge).0);
+            match way {
+                "the key" => {
+                    click(&mut h, at);
+                    tap(&mut h, Key::Delete);
+                }
+                "an agent" => drop(agent(&mut h, "element.remove", json!({ "ids": [line] }))),
+                _ => drop(agent(&mut h, "element.remove", json!({ "ids": [made["Member"]] }))),
+            }
+            assert_eq!((edges(&mut h, &d).len(), associations(&h).len()), (0, 0), "{theme:?}: {way}");
+            let left = agent(&mut h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().len();
+            assert_eq!(left, figures - usize::from(way == "an end"), "{theme:?}: {way}: the figures stay");
+            assert!(!painted_has(&h, "Element removed"), "{theme:?}: {way}: {:?}", painted(&h));
+            undo(&mut h);
+            select(&mut h, &[]);
+            assert_eq!(rows_now(&h), before, "{theme:?}: {way}: one undo step");
+        }
+    });
+}
+
+fn kept(h: &Window, theme: ThemeKind, made: &Names, pairs: &[[&str; 2]]) -> (Window, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut h = with_store(h, theme, SIZE, |st: &mut Store| {
+        let of = |st: &Store, name: &str| st.by_uuid(id(&made[name])).unwrap();
+        for pair in pairs {
+            let a = st.create(u::ASSOCIATION).unwrap();
+            let services = of(st, "Services");
+            st.push(services, u::package::PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
+            for name in pair {
+                let (end, ty) = (st.create(u::PROPERTY).unwrap(), of(st, name));
+                st.set(end, u::typed_element::TYPE, Value::Ref(ty)).unwrap();
+                st.push(a, u::association::MEMBER_END, Value::Ref(end)).unwrap();
+                st.push(a, u::association::OWNED_END, Value::Ref(end)).unwrap();
+            }
+            lines.push(st.uuid(a).unwrap().to_string());
+        }
+    });
+    h.state_mut().state.show_explorer(Explorer::Models);
+    h.state_mut().state.show_panel(Panel::Properties);
+    let root = u::commands::root_package(doc(&h)).and_then(|root| doc(&h).uuid(root).ok()).unwrap();
+    h.state_mut().explorer.expanded.extend([root, id(&made["Services"])]);
+    h.run();
+    (h, lines)
+}
+
+#[test]
+fn a_figure_placed_brings_the_lines_to_those_on_the_diagram() {
+    in_both_appearances(|theme| {
+        let (mut h, made) = {
+            let Lending { h, made, .. } = lending(theme, SIZE);
+            (h, made)
+        };
+        for (actor, goal) in [("Member", "Lend a book"), ("Member", "Reserve"), ("Clerk", "Lend a book"), ("Guest", "Renew")] {
+            run(&mut h, "uml.association.add", json!({ "from": made[actor], "to": made[goal] }));
+        }
+        let (mut h, _) = kept(&h, theme, &made, &[["Lend a book", "Renew"], ["Renew", "Member"], ["Member", "Desk"], ["Lend a book", "Desk"]]);
+        let d = run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Services"], "name": "Fresh" }));
+        open(&mut h, &d);
+        let canvas = rect_of(&h, "workspace.canvas");
+        let mut spot = canvas.min + vec2(120.0, 130.0);
+        let steps = [("Member", 0), ("Lend a book", 1), ("Renew", 3), ("Clerk", 4)];
+        for (i, (name, lines)) in steps.into_iter().enumerate() {
+            let before = rows_now(&h);
+            if i == 3 {
+                place(&mut h, &d, &made[name], 40, 420);
+                agent(&mut h, "diagram.connect-all", json!({ "diagram": d }));
+            } else {
+                let from = rect_of(&h, &row(&made[name])).center();
+                drag(&mut h, from, spot);
+            }
+            assert_eq!(notice(&h), None, "{theme:?} {name}");
+            let all = edges(&mut h, &d);
+            assert_eq!(all.len(), lines, "{theme:?} {name}: {all:?}");
+            select(&mut h, &[]);
+            for edge in &all {
+                drawn(&h, &d, &text(&edge["id"]));
+            }
+            if i < 3 {
+                undo(&mut h);
+                assert_eq!(rows_now(&h), before, "{theme:?} {name}: one undo step");
+                redo(&mut h);
+            }
+            spot += vec2(200.0, 110.0);
+        }
+        let of_class = associations(&h).into_iter().filter(|a| archforge_diagram::views_of(doc(&h), *a).1.is_empty()).count();
+        assert_eq!(of_class, 4, "{theme:?}: those of Desk, and those whose other end is not shown");
+    });
+}
+
+#[test]
+fn a_kept_association_of_two_goals_is_drawn_again_by_hand() {
+    let Lending { h, made, .. } = lending(ThemeKind::Light, SIZE);
+    let d = h.state().canvas.active.unwrap().to_string();
+    let (mut h, lines) = kept(&h, ThemeKind::Light, &made, &[["Lend a book", "Renew"]]);
+    open(&mut h, &d);
+    let nodes = agent(&mut h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone();
+    let node = |name: &str| text(&nodes.iter().find(|n| n["element"] == json!(made[name])).unwrap()["id"]);
+    for (from, to, line) in [("Renew", "Lend a book", true), ("Renew", "Reserve", false)] {
+        let before = rows_now(&h);
+        relate(&mut h, &node(from), &node(to));
+        if line {
+            assert_eq!((edges(&mut h, &d).len(), selected(&h)), (1, lines.clone()));
+            undo(&mut h);
+        }
+        assert_eq!((rows_now(&h), associations(&h).len()), (before, 1), "{from} {to}");
+    }
+}
+
+#[test]
+fn lines_are_kept_arranged_and_shown_in_an_older_version() {
+    in_both_appearances(|theme| {
+        let mut l = lending(theme, SIZE);
+        let (_, edge) = lent(&mut l);
+        let Lending { mut h, made, nodes, d } = l;
+        let (_, second) = associated(&mut h, &d, (&made["Clerk"], &made["Reserve"]), [&nodes["Clerk"], &nodes["Reserve"]]);
+        agent(&mut h, "diagram.route", json!({ "edge": edge, "points": [{ "x": 300, "y": 30 }] }));
+        agent(&mut h, "diagram.style", json!({ "ids": [second], "stroke": "#C25E0A", "line": 4, "routing": "straight" }));
+        select(&mut h, &[]);
+        let both = |h: &Window| [&edge, &second].map(|e| drawn(h, &d, e));
+        let look = |h: &Window| both(h).map(|(_, width, ink)| (width, ink));
+        let was = both(&h);
+        let all = edges(&mut h, &d);
+        let mut again = reopened(&h);
+        assert_eq!(edges(&mut again, &d), all, "{theme:?}: opened again");
+
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        let (earlier, before) = (rows_now(&h), rows_now(&h));
+        press(&mut h, "workspace.tools.arrange");
+        select(&mut h, &[]);
+        assert_eq!(undo_label(&h).as_deref(), Some("Arrange diagram"), "{theme:?}");
+        let arranged = both(&h);
+        assert_ne!(arranged, was, "{theme:?}");
+        let boxes = nodes.values().map(|n| rect_of(&h, &node_id(n))).collect::<Vec<_>>();
+        assert!(boxes.iter().enumerate().all(|(i, a)| boxes[i + 1..].iter().all(|b| !a.intersects(*b))), "{theme:?}");
+        undo(&mut h);
+        assert_eq!(rows_now(&h), before, "{theme:?}: one undo step");
+        redo(&mut h);
+
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        open(&mut h, &d);
+        assert_eq!(look(&h), was.each_ref().map(|(_, width, ink)| (*width, *ink)), "{theme:?}");
+        let held_rows = rows_now(&h);
+        let at = middle(&both(&h)[1].0);
+        click(&mut h, at);
+        assert_eq!(selected(&h).len(), 1, "{theme:?}: to look at");
+        assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.canvas.line-end.")), "{theme:?}: no handle moves an end");
+        drag(&mut h, at, at + vec2(0.0, 40.0));
+        tap(&mut h, Key::Delete);
+        assert!(!archforge_ui_egui::actions::available(h.state(), "model.relate.association"), "{theme:?}");
+        let (from, to) = (on(&h, &nodes["Member"]), on(&h, &nodes["Reserve"]));
+        h.state_mut().canvas.tool = Tool::Connect("relationship");
+        drag(&mut h, from, to);
+        assert_eq!(rows_now(&h), held_rows, "{theme:?}: nothing is changed");
+    });
+}
+
+#[test]
+fn a_comparison_draws_the_lines_of_both_sides() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = versions_panel(theme);
+        let library = run(&mut h, "uml.package.add", json!({ "name": "Library" }));
+        let member = added(&mut h, &library, "Member");
+        let [lend, renew] = ["Lend a book", "Renew"].map(|name| added_goal(&mut h, &library, name));
+        let d = run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": library, "name": "Lending" }));
+        let actor = place(&mut h, &d, &member, 60, 60);
+        let goals = [(&lend, 40), (&renew, 200)].map(|(goal, y)| place(&mut h, &d, goal, 360, y));
+        associated(&mut h, &d, (&member, &lend), [&actor, &goals[0]]);
+        let mut newest = version_row("c2", Some("Lending"), (Some("Dejan"), false), "2026-11-07T16:15:00Z");
+        newest.previous = Some("c1".into());
+        let versions = vec![newest, version_row("c1", None, (None, false), "2026-11-06T15:05:00Z")];
+        versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions, more: false }));
+        h.run_steps(2);
+        let rows = rows_now(&h);
+        answer_read(&mut h, &host, Ok(rows));
+        compared(&mut h);
+        let (_, edge) = associated(&mut h, &d, (&member, &renew), [&actor, &goals[1]]);
+        compared(&mut h);
+        let changes = archforge_ui_egui::testing::changes(h.state());
+        let row = changes.iter().find(|c| c.id.to_string() == edge).unwrap_or_else(|| panic!("{theme:?}: {changes:?}"));
+        let row = format!("workspace.versions.change.{}.{}", row.id, row.class.0);
+        press(&mut h, &row);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while archforge_ui_egui::testing::reading_element(h.state()) || !has_id(&h, "workspace.change-view.before") {
+            assert!(std::time::Instant::now() < until, "{theme:?}: still reading");
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+        let sides = ["before", "after"].map(|side| format!("workspace.change-view.{side}.edge."));
+        let shown = sides.each_ref().map(|side| ids(&h).into_iter().filter(|i| i.starts_with(side)).count());
+        assert_eq!(shown, [1, 2], "{theme:?}: the line there was, and the new one beside it");
+        assert!(has_id(&h, &format!("workspace.change-view.after.mark.{edge}")), "{theme:?}: marked as new");
+    });
+}
+
+fn two_thousand(goals: bool) -> (Window, String) {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    let kind = if goals { u::USE_CASE_DIAGRAM } else { u::STRUCTURE_DIAGRAM };
+    let services = made["Services"].clone();
+    let d = run(&mut h, "diagram.add", json!({ "kind": kind, "element": services, "name": "Many" }));
+    let filled = h.state_mut().session.as_mut().unwrap().batch("Fill", |b| {
+        let mut sides = [Vec::new(), Vec::new()];
+        for i in 0..45 {
+            for (side, all) in sides.iter_mut().enumerate() {
+                let name = format!("{} {i}", ["Role", "Goal"][side]);
+                let made = match (goals, side) {
+                    (true, 0) => b.execute("uml.actor.add", &json!({ "package": services, "name": name }))?,
+                    (true, _) => b.execute("uml.use-case.add", &json!({ "owner": services, "name": name }))?,
+                    (false, _) => b.execute("uml.class.add", &json!({ "package": services, "name": name }))?,
+                };
+                let at = json!({ "diagram": d, "element": made["id"], "x": 60 + i % 5 * 220 + side * 1400, "y": 60 + i / 5 * 180 });
+                b.execute("diagram.place", &at)?;
+                all.push(made["id"].clone());
+            }
+        }
+        for from in &sides[0] {
+            for to in &sides[1] {
+                b.execute("uml.association.add", &json!({ "from": from, "to": to }))?;
+            }
+        }
+        Ok(())
+    });
+    filled.unwrap();
+    assert_eq!(agent(&mut h, "diagram.connect-all", json!({ "diagram": d }))["added"], 2025);
+    open(&mut h, &d);
+    press(&mut h, "workspace.minimap.fit");
+    (h, d)
+}
+
+#[test]
+fn two_thousand_lines_are_drawn_taken_and_moved() {
+    let (mut h, d) = two_thousand(true);
+    let all = edges(&mut h, &d);
+    assert_eq!(all.len(), 2025);
+    let edge = &all[1012];
+    let line = text(&edge["element"]);
+    select(&mut h, &[&line]);
+    drawn(&h, &d, &text(&edge["id"]));
+    let before = rows_now(&h);
+    let from = on(&h, edge["source"].as_str().unwrap());
+    drag(&mut h, from, from + vec2(0.0, 40.0));
+    assert_ne!(rows_now(&h), before);
+    undo(&mut h);
+    assert_eq!(rows_now(&h), before);
+}
+
+#[test]
+#[ignore = "a measurement, in release"]
+fn two_thousand_lines_take_no_longer_than_between_classes() {
+    let median = |mut all: Vec<f64>| {
+        all.sort_by(f64::total_cmp);
+        (all[all.len() / 2], all[all.len() - 1])
+    };
+    for goals in [false, true] {
+        let (mut h, d) = two_thousand(goals);
+        let nodes = agent(&mut h, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone();
+        let [from, to] = [&nodes[0], &nodes[3]].map(|n| rect_of(&h, &node_id(n["id"].as_str().unwrap())).center());
+        let mut said = Vec::new();
+        for what in ["still", "the pointer moves", "a figure is dragged", "a line is dragged"] {
+            let pressed = |h: &mut Window, pressed| {
+                h.event(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+                h.step();
+            };
+            if what == "a line is dragged" {
+                arm(&mut h);
+            }
+            h.event(egui::Event::PointerMoved(from));
+            h.step();
+            if what.ends_with("dragged") {
+                pressed(&mut h, true);
+            }
+            let times = (0..30)
+                .map(|i| {
+                    if what != "still" {
+                        h.event(egui::Event::PointerMoved(from + (to - from) * (i as f32 / 30.0)));
+                    }
+                    super::use_case_contexts::slowest(&mut h)
+                })
+                .collect();
+            tap(&mut h, Key::Escape);
+            if what.ends_with("dragged") {
+                pressed(&mut h, false);
+            }
+            let (middle, worst) = median(times);
+            said.push(format!("{what} {middle:.1} ms, at worst {worst:.1}"));
+        }
+        println!("2,025 LINES, {}: {}", if goals { "actors and goals" } else { "classes" }, said.join("; "));
+    }
 }

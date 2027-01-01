@@ -2391,17 +2391,20 @@ carries no skills. The one relationship it takes part in is an association with 
 ### Actors that take part in use cases
 
 An *association* between an actor and a use case says that the actor takes part in reaching the goal: *Member*
-takes part in *Lend a book*. An agent makes one for now, see [Agents](07-agents.md), and no diagram draws it yet.
+takes part in *Lend a book*. You draw it as a line on a use case diagram, see
+[Connect an actor and a use case](#connect-an-actor-and-a-use-case), and an agent makes one too, see
+[Agents](07-agents.md).
 An actor may take part in many use cases and a use case may have many actors, but each pair is associated once.
 The association has no direction and no aggregation. It may have a name, and its ends may have a role and a
 multiplicity, which **Properties** shows and changes while the association is selected.
 
-It stays with its two ends through new names, new packages and new owners. An agent can move either end, to
+It stays with its two ends through new names, new packages and new owners. Either end can be moved, to
 another actor or to another use case. Deleting the actor or the use case deletes the association with it; the
 question before counts it among the relationships that go along, and undo brings all back.
 
 UML lets an actor be associated with a class or a component too, and two use cases with each other. Archforge
-makes none of these, but it keeps those that a project made elsewhere has. Two use cases that are associated so
+makes none of these, but it keeps those that a project made elsewhere has. A use case diagram draws the one
+between two use cases, and no diagram draws the one that ends at a class or a component. Two use cases that are associated so
 must have no subject in common. This is a rule of UML, and Archforge refuses every edit that would break it, an
 agent's as well.
 
@@ -2531,6 +2534,40 @@ Delete takes an ellipse off the diagram and leaves the use case in the model and
 Shift+Delete, or **Delete from the model…** in the ellipse's menu, deletes the use case with the use cases inside
 it; the question before it says how many diagrams show it. Undo brings all of it back. A move to another
 owner, by hand or through an agent, leaves its ellipses as they are, see [Move a use case](#move-a-use-case).
+
+### Connect an actor and a use case
+
+A plain line between an actor and a use case says that the actor takes part in reaching the goal, see
+[Actors that take part in use cases](#actors-that-take-part-in-use-cases). Both have to be on the diagram.
+
+1. Choose the **Relationship** tool, the line in the toolbar, or **Association** in the **Model** menu. The chevron
+   beside the tool lists the relationships that a use case diagram draws: **Association**.
+2. Press on the actor, drag onto the use case, and let go. From the use case to the actor works as well.
+
+The line is there and selected. It ends at the actor's figure and at the curve of the ellipse, and has no arrow,
+because an association of an actor has no direction. The association and its line are one undo step.
+
+<!-- picture: workspace-use-case-lines light | A use case diagram with the actors Member and Librarian and three use cases, each actor joined to Lend a book and Renew a loan; the line from Member to Lend a book is selected, with a handle at each end, and Properties shows its two ends -->
+
+While you drag, the canvas says what letting go would do. Over a use case that takes the line, the line is solid and
+the use case gets a frame. Anywhere else the line is dashed, and the canvas says where it may end and, over another
+element, why it may not end there. Escape gives the line up. Let go where it may not end, and nothing is made; the
+canvas goes on saying why.
+
+<!-- picture: workspace-use-case-line-dragged dark | A line dragged from the actor Member onto the use case Check a book out, which has a frame; above the canvas, Let go to associate this actor and this use case, and Esc cancels -->
+
+Each pair is associated once. Draw a line between two that are associated already, and the canvas says *These two are
+associated already*. When the diagram shows their line, it is selected. When it does not, the line of the association
+that is there is drawn.
+
+To move an end, select the line and drag the end's handle: the actor's end onto another actor, the use case's end onto
+another use case. The association keeps its name, its roles and its multiplicities, and its line follows on every
+diagram that shows both ends. Where the end may not go, the canvas says why and the line stays as it was.
+
+Otherwise the line works as one between two classes does: give it bends, a colour, a width, a pattern and a route in
+**Appearance**, a **Name** in **Properties**, and a note with **Link note**. Delete deletes the association from the
+model, and its lines from every diagram; undo brings them back. An actor or a use case that you drag in from
+**Models** brings the lines to those it is associated with on the diagram.
 
 ### Forbidding subclasses: final
 
@@ -3434,7 +3471,7 @@ reach association classes.
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which shows
-actors, use cases and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
+actors, use cases, the associations between them and notes. UML's other diagrams, such as sequence or state machine diagrams, are not
 drawn. Of what a UML model holds, Archforge supports the following.
 
 | Area | What Archforge supports |
@@ -3445,7 +3482,7 @@ drawn. Of what a UML model holds, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An agent associates an actor with the use cases it takes part in; no diagram draws that yet. |
+| Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor is associated with the use cases it takes part in, by a line on a use case diagram or by an agent. |
 | Use cases | Use cases in a package, a classifier, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. System boundaries, extension points, `«include»` and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |

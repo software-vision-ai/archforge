@@ -4,14 +4,17 @@ use serde_json::{Value, json};
 use super::{Screen, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 6] = [
+pub(super) const SCREENS: [Screen; 8] = [
     Screen::WorkspaceUseCases,
     Screen::WorkspaceUseCaseNewInside,
     Screen::WorkspaceUseCaseFigures,
     Screen::WorkspaceUseCaseOwners,
     Screen::WorkspaceMoveUseCase,
     Screen::WorkspaceCannotMoveUseCase,
+    Screen::WorkspaceUseCaseLines,
+    Screen::WorkspaceUseCaseLineDragged,
 ];
+const LINES: [Screen; 2] = [Screen::WorkspaceUseCaseLines, Screen::WorkspaceUseCaseLineDragged];
 const MOVED: [Screen; 3] = [Screen::WorkspaceUseCaseOwners, Screen::WorkspaceMoveUseCase, Screen::WorkspaceCannotMoveUseCase];
 
 const KINDS: &str = "Reminder kinds";
@@ -42,8 +45,14 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     if moved || screen == Screen::WorkspaceUseCaseFigures {
         figures(shell, &services, member, [&lend, &check])?;
     }
-    let selected = if screen == Screen::WorkspaceUseCases { &scan } else { &lend };
-    testing::run(shell, "view.select", json!({ "ids": [selected] }))?;
+    let line = if LINES.contains(&screen) { Some(lines(shell, &services, member, [&lend, &check])?) } else { None };
+    let selected = match (&line, screen) {
+        (_, Screen::WorkspaceUseCaseLineDragged) => &[][..],
+        (Some(line), _) => &[line],
+        (None, Screen::WorkspaceUseCases) => &[&scan],
+        (None, _) => &[&lend],
+    };
+    testing::run(shell, "view.select", json!({ "ids": selected }))?;
     let opened = [&check, &kiosk, member].map(|id| id.as_str().and_then(archforge_mof::Uuid::parse));
     shell.explorer.expanded.extend(opened.into_iter().flatten());
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
@@ -64,6 +73,43 @@ fn figures(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&V
     Ok(())
 }
 
+fn lines(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&Value; 2]) -> Result<Value, String> {
+    let diagram = shell.canvas.active.ok_or("the use case diagram")?.to_string();
+    let note = testing::run(shell, "diagram.get", json!({ "diagram": diagram }))?["nodes"][0]["id"].clone();
+    testing::run(shell, "diagram.unplace", json!({ "nodes": [note] }))?;
+    let librarian = testing::run(shell, "uml.actor.add", json!({ "package": services, "name": "Librarian" }))?["id"].clone();
+    let renew = testing::run(shell, "uml.use-case.add", json!({ "owner": services, "name": "Renew a loan" }))?["id"].clone();
+    for (element, x, y) in [(member, 130, 130), (&librarian, 130, 390), (lend, 380, 80), (&renew, 380, 230), (check, 380, 380)] {
+        testing::run(shell, "diagram.place", json!({ "diagram": diagram, "element": element, "x": x, "y": y }))?;
+    }
+    let mut lent = Value::Null;
+    for (actor, goal) in [(member, &renew), (&librarian, lend), (&librarian, &renew), (member, lend)] {
+        lent = testing::run(shell, "uml.association.add", json!({ "from": actor, "to": goal }))?["id"].clone();
+    }
+    testing::run(shell, "diagram.connect-all", json!({ "diagram": diagram }))?;
+    Ok(lent)
+}
+
+fn drag_line(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    versions::click(h, "workspace.tools.relationship")?;
+    let middle = |name: &str| {
+        let shell = h.state();
+        let store = shell.session.as_ref().ok_or("no project is open")?.doc();
+        let shown = |o: &archforge_mof::Obj| archforge_core::name_of(store, *o) == name && !archforge_diagram::views_of(store, *o).2.is_empty();
+        let node = store.alive().find(shown).and_then(|o| store.uuid(archforge_diagram::views_of(store, o).2[0]).ok()).ok_or("the figure")?;
+        let id = format!("workspace.canvas.node.{node}");
+        let at = shell.widgets().iter().find(|w| w.id == id).ok_or("the figure on the canvas")?.rect;
+        Ok::<_, String>(egui::pos2((at[0] + at[2]) / 2.0, (at[1] + at[3]) / 2.0))
+    };
+    let (from, to) = (middle("Member")?, middle("Check a book out")?);
+    h.event(Event::PointerMoved(from));
+    h.event(Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.run();
+    h.event(Event::PointerMoved(to));
+    h.run();
+    Ok(())
+}
+
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
     if MOVED.contains(&screen) {
         versions::click(h, "workspace.properties.use-case.owner")?;
@@ -76,6 +122,9 @@ pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Scree
         }
         h.event(Event::PointerGone);
         h.run();
+    }
+    if screen == Screen::WorkspaceUseCaseLineDragged {
+        return drag_line(h);
     }
     if screen != Screen::WorkspaceUseCaseNewInside {
         return Ok(());

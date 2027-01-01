@@ -914,6 +914,14 @@ impl Landing {
             Landing::Moves => [tr("Let go to move this end here"), tr("Esc cancels")],
         }
     }
+
+    fn stops(self) -> Option<String> {
+        match self {
+            Landing::Open { next } => Some(next),
+            Landing::Refused { why, next } => Some([why, next].join("\n")),
+            _ => None,
+        }
+    }
 }
 
 fn refused(uis: &[&'static dyn NotationUi], store: &Store, problem: Problem, [from, to]: [Obj; 2]) -> String {
@@ -965,15 +973,11 @@ pub(crate) fn associate(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Option<U
             cx.canvas.notice = Some(tr("These two are associated already"));
             return;
         }
-        Some(Landing::Open { next }) => {
-            cx.canvas.notice = Some(next);
+        Some(elsewhere) => {
+            cx.canvas.notice = elsewhere.stops();
             return;
         }
-        Some(Landing::Refused { why, next }) => {
-            cx.canvas.notice = Some([why, next].join("\n"));
-            return;
-        }
-        Some(Landing::Moves) | None => return,
+        None => return,
     };
     let (Some(session), Some(to_node)) = (cx.session.as_mut(), to_node) else { return };
     let store = session.doc();
@@ -1074,6 +1078,11 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     if dropped_on.is_some() && ends.map(|(a, b)| if source { a } else { b }) == dropped_on {
         return;
     }
+    if let Some(why) = end_landing(&cx.cx_ref(), element, source, Some(to_node)).and_then(Landing::stops) {
+        cx.canvas.notice = Some(why);
+        return;
+    }
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     if let Some(r) = line.filter(|r| store.class_of(*r).ok() == Some(archforge_uml::INTERFACE_REALIZATION))
         && let Some((implementing, contract)) = archforge_uml::figures::ends(store, r)
     {
