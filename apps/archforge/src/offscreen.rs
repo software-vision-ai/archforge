@@ -86,6 +86,7 @@ screens! {
     "workspace-new-actor-name-taken" => WorkspaceNewActorNameTaken,
     "workspace-new-use-case" => WorkspaceNewUseCase,
     "workspace-new-use-case-owners" => WorkspaceNewUseCaseOwners,
+    "workspace-component-properties" => WorkspaceComponentProperties,
     "workspace-use-cases" => WorkspaceUseCases,
     "workspace-use-case-new-inside" => WorkspaceUseCaseNewInside,
     "workspace-use-case-figures" => WorkspaceUseCaseFigures,

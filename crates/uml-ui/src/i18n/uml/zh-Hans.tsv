@@ -136,6 +136,7 @@ str		Built-in types carry no skills	内置类型不带技能
 str		Types keeps the built-in types, so it stays while it holds them	Types 存放内置类型，因此在存放它们期间会保留
 str		Generalization sets carry no skills	泛化集不带技能
 str		Actors carry no skills	参与者不带技能
+str		Components carry no skills	组件不带技能
 str		Use cases carry no skills	用例不带技能
 str		every class	所有类
 str		every interface	所有接口
@@ -195,6 +196,7 @@ str		Class · model, in every diagram	类 · 模型，在每个图中
 str		Interface · model, in every diagram	接口 · 模型，在每个图中
 str		Enumeration · model, in every diagram	枚举 · 模型，在每个图中
 str		Actor · model	参与者 · 模型
+str		Component · model	组件 · 模型
 str		Use case · model	用例 · 模型
 str		Data type · model, in every diagram	数据类型 · 模型，在每个图中
 str		Primitive type · model, in every diagram	基本类型 · 模型，在每个图中
@@ -204,6 +206,7 @@ str		On this class · {n}	此类上 · {n}
 str		On this interface · {n}	此接口上 · {n}
 str		On this enumeration · {n}	在此枚举上 · {n}
 str		On this actor · {n}	在此参与者上 · {n}
+str		On this component · {n}	在此组件上 · {n}
 str		On this use case · {n}	在此用例上 · {n}
 str		On this data type · {n}	在此数据类型上 · {n}
 str		On this primitive type · {n}	在此基本类型上 · {n}
@@ -214,6 +217,7 @@ str		This class	此类
 str		This interface	此接口
 str		This enumeration	此枚举
 str		This actor	此参与者
+str		This component	此组件
 str		This use case	此用例
 str		This data type	此数据类型
 str		This primitive type	此基本类型
@@ -477,6 +481,7 @@ plural		{name} holds [{bounds}] values; {n} is given.	{name} 包含 [{bounds}] �
 str		nested	嵌套
 str		package	包
 str		class	类
+str		component	组件
 str		interface	接口
 str		enumeration	枚举
 str		data type	数据类型
@@ -1058,6 +1063,10 @@ str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + �
 str		Instances · {n}	实例 · {n}
 str		Subjects · {n}	主题 · {n}
 str		No system offers this use case yet. Its subjects are the classes and components that offer it.	尚无系统提供此用例。其主题是提供它的类和组件。
+str		Owned use cases	拥有的用例
+str		No owned use cases	没有拥有的用例
+str		Use cases offered	提供的用例
+str		No use cases offered	没有提供的用例
 str		name taken	名称已被占用
 str		profile not applied	配置文件未应用
 str		Move	移动
@@ -1122,6 +1131,7 @@ plural		{n} class	{n} 个类
 plural		{n} interface	{n} 个接口
 plural		{n} enumeration	{n} 个枚举
 plural		{n} actor	{n} 个参与者
+plural		{n} component	{n} 个组件
 plural		{n} use case	{n} 个用例
 plural		{n} data type	{n} 个数据类型
 plural		{n} package	{n} 个包

@@ -194,7 +194,7 @@ impl fmt::Display for ClassifyError {
 
 impl std::error::Error for ClassifyError {}
 
-const MOVED_ALONE: [ClassId; 2] = [archforge_uml::ACTOR, archforge_uml::USE_CASE];
+const MOVED_ALONE: [ClassId; 3] = [archforge_uml::ACTOR, archforge_uml::COMPONENT, archforge_uml::USE_CASE];
 
 fn kinds_between(
     (old, old_rows): (&Store, &Rows),

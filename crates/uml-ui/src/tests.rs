@@ -4842,7 +4842,7 @@ fn the_filter_finds_an_object_by_its_header_and_opens_its_package_path() {
     let offers: Vec<&str> = UmlUi.offers(st, Some(p42)).iter().map(|o| o.key).collect();
     assert_eq!(
         offers,
-        ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "use-case", "object", "package"],
+        ["class", "interface", "enumeration", "data-type", "primitive-type", "component", "actor", "use-case", "object", "package"],
         "+ adds into its package"
     );
 }
@@ -5238,7 +5238,7 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     let offers: Vec<&str> = UmlUi.offers(st, Some(link)).iter().map(|o| o.key).collect();
     assert_eq!(
         offers,
-        ["class", "interface", "enumeration", "data-type", "primitive-type", "actor", "use-case", "object", "package"],
+        ["class", "interface", "enumeration", "data-type", "primitive-type", "component", "actor", "use-case", "object", "package"],
         "+ adds into its package"
     );
 }

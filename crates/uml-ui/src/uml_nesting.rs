@@ -52,6 +52,7 @@ fn kind_word(store: &Store, o: Obj) -> String {
         Some(c) if c == archforge_uml::OPERATION => return tr("operation"),
         Some(c) if c == archforge_uml::CONSTRAINT => return tr("constraint"),
         Some(c) if c == archforge_uml::GENERALIZATION_SET => return tr("generalization set"),
+        Some(c) if c == archforge_uml::COMPONENT => return tr("component"),
         Some(c) if !archforge_uml::is_classifier(c) => return tr("element"),
         _ => {}
     }

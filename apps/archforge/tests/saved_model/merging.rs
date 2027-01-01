@@ -6,6 +6,7 @@ use archforge_uml::{class, enumeration, package};
 
 use super::*;
 
+mod components;
 mod goals;
 mod resting;
 pub(super) mod same_step;

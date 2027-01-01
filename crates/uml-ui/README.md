@@ -15,7 +15,10 @@ found by name with their whole path, with Properties for their name, description
 and their subjects, each a row that selects it, a dragged one taken by a use case diagram and by the row of an owner, the owner
 picked or dropped on proposed in the dialog Move (`uml_move_use_case`: both say what stays, what deleting that owner would do or why
 it cannot own the use case, read from the model at every frame, shorter where it would not fit, so that the sentences on the
-deletion are always drawn whole, and only its Move changes it), its objects, rows
+deletion are always drawn whole, and only its Move changes it), its components (`uml_components`, AR-974), rows of their
+package among its classifiers, which open onto the use cases they own, made, renamed, dragged onto a package and found as an
+actor is, with Properties for their name, Owner, description, the use cases they own and those they offer, each a row that
+selects it, and refused by every canvas, as no diagram shows one yet, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept
@@ -53,7 +56,7 @@ suggested or typed, and its owner, chosen or gone, are followed in the model on 
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
 cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
-actor's Owner and an object's Package open too) and the UML structure diagram's kind
+actor's Owner, a component's Owner and an object's Package open too) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of

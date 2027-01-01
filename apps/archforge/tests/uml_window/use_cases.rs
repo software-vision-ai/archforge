@@ -13,7 +13,7 @@ use egui::{Key, Modifiers};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
-const NEW: &str = "workspace.explorer.contextMenu.newInside";
+pub(super) const NEW: &str = "workspace.explorer.contextMenu.newInside";
 const NOTICE: &str = "workspace.explorer.rename.notice";
 const NAME: &str = "workspace.properties.name";
 const DESCRIPTION: &str = "workspace.properties.description";
@@ -21,9 +21,9 @@ const OWNER: &str = "workspace.properties.use-case.owner";
 const SUBJECT: &str = "workspace.properties.use-case.subject";
 const SMALL: egui::Vec2 = egui::vec2(1280.0, 800.0);
 
-type Made = BTreeMap<&'static str, String>;
+pub(super) type Made = BTreeMap<&'static str, String>;
 
-fn models_in(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, Made) {
+pub(super) fn models_in(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, Made) {
     let (mut h, made) = library(theme, size);
     h.state_mut().state.show_explorer(Explorer::Models);
     h.state_mut().state.show_panel(Panel::Properties);
@@ -32,11 +32,11 @@ fn models_in(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, Ma
     (h, made)
 }
 
-fn goal(h: &mut Harness<'static, Shell>, owner: &str, name: &str) -> String {
+pub(super) fn goal(h: &mut Harness<'static, Shell>, owner: &str, name: &str) -> String {
     agent(h, "uml.use-case.add", json!({ "owner": owner, "name": name }))["id"].as_str().unwrap().to_string()
 }
 
-fn goals(h: &mut Harness<'static, Shell>, owner: &str) -> Vec<String> {
+pub(super) fn goals(h: &mut Harness<'static, Shell>, owner: &str) -> Vec<String> {
     let all = agent(h, "uml.use-case.list", json!({ "owner": owner }));
     all["use_cases"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap().to_string()).collect()
 }
@@ -45,22 +45,22 @@ fn tree(h: &Harness<'static, Shell>) -> Vec<(u8, String)> {
     models_rows(notation_uis(h.state()), doc(h), &h.state().explorer).into_iter().map(|r| (r.depth, r.label)).collect()
 }
 
-fn under(h: &Harness<'static, Shell>, owner: &str) -> Vec<(u8, String)> {
+pub(super) fn under(h: &Harness<'static, Shell>, owner: &str) -> Vec<(u8, String)> {
     let rows = tree(h);
     let start = rows.iter().position(|(_, name)| name == owner).unwrap_or_else(|| panic!("{owner} in {rows:?}"));
     let depth = rows[start].0;
     rows[start + 1..].iter().take_while(|(d, _)| *d > depth).map(|(d, name)| (d - depth, name.clone())).collect()
 }
 
-fn open_name(h: &Harness<'static, Shell>) -> Option<(String, String, Option<String>)> {
+pub(super) fn open_name(h: &Harness<'static, Shell>) -> Option<(String, String, Option<String>)> {
     h.state().explorer.rename.as_ref().map(|r| (r.target.to_string(), r.text.clone(), r.refused.clone()))
 }
 
-fn undo_label(h: &Harness<'static, Shell>) -> Option<String> {
+pub(super) fn undo_label(h: &Harness<'static, Shell>) -> Option<String> {
     h.state().session.as_ref().unwrap().undo_label().map(str::to_string)
 }
 
-fn new_inside(h: &mut Harness<'static, Shell>, id: &str) -> Vec<(String, bool, String)> {
+pub(super) fn new_inside(h: &mut Harness<'static, Shell>, id: &str) -> Vec<(String, bool, String)> {
     let place = rect_of(h, &row(id)).center();
     right_click(h, place);
     press(h, NEW);
@@ -88,7 +88,7 @@ fn inks(h: &Harness<'static, Shell>) -> Vec<(String, egui::Rect)> {
     texts.collect()
 }
 
-fn write(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
+pub(super) fn write(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
     press(h, id);
     key(h, Key::A, Modifiers::COMMAND);
     tap(h, Key::Backspace);
@@ -96,7 +96,7 @@ fn write(h: &mut Harness<'static, Shell>, id: &str, text: &str) {
     tap(h, Key::Enter);
 }
 
-fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
+pub(super) fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
 }
 

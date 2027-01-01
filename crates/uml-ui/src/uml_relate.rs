@@ -697,8 +697,7 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
         cx.canvas.notice = Some(tr("A relationship joins two classes or interfaces"));
         return;
     };
-    let mut taken: Vec<String> =
-        archforge_uml::commands::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c)).collect();
+    let mut taken: Vec<String> = archforge_uml::names::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c)).collect();
     taken.extend(new.as_ref().map(|(n, _)| n.clone()));
     let Some(name) = archforge_shell_api::explorer::fresh_name(crate::uml_classifier::Classifier::AssociationClass.stem(), taken.into_iter(), false)
     else {
@@ -788,7 +787,7 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         return;
     }
     if kind == Relate::AssociationClass {
-        let names = archforge_uml::commands::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
+        let names = archforge_uml::names::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
         let Some(name) = archforge_shell_api::explorer::fresh_name(crate::uml_classifier::Classifier::Class.stem(), names, false) else {
             cx.canvas.notice = Some(tr("No free name is left"));
             return;
@@ -812,7 +811,7 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
         Some(crate::uml_classifier::Classifier::PrimitiveType) if kind == Relate::Generalization => crate::uml_classifier::Classifier::PrimitiveType,
         _ => crate::uml_classifier::Classifier::Class,
     };
-    let names = archforge_uml::commands::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
+    let names = archforge_uml::names::classifiers(store, package).into_iter().map(|c| archforge_core::name_of(store, c));
     let Some(name) = archforge_shell_api::explorer::fresh_name(made.stem(), names, false) else {
         cx.canvas.notice = Some(tr("No free name is left"));
         return;
