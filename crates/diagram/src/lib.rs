@@ -42,6 +42,10 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (kind, ty);
         arrange::Layout::Layers
     }
+    fn routing(&self, kind: &str) -> Routing {
+        let _ = kind;
+        Routing::RightAngled
+    }
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String>;
     fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String>;
     fn needs_element(&self, kind: &str) -> bool {

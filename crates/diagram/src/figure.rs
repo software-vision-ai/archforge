@@ -191,6 +191,7 @@ pub const STICK_NAME_GAP: f32 = 12.0;
 pub const STICK_NAME_SIZE: f32 = 15.0;
 pub const STICK_NAME_LINE: f32 = 21.0;
 pub const STICK_NAME_LINES: usize = 3;
+const STICK_NAME_AIR: f64 = 1.5;
 
 pub const STICK_HEIGHT: f32 = STICK_SIZE.1 + STICK_NAME_GAP + STICK_NAME_LINE;
 
@@ -212,6 +213,21 @@ pub struct Stick {
     pub name: Vec<Rect>,
     pub scale: f32,
     pub width: f32,
+}
+
+impl Stick {
+    pub fn letters(self) -> Vec<Rect> {
+        let air = STICK_NAME_AIR * f64::from(self.scale);
+        let mut lines: Vec<Rect> = self.name.into_iter().filter(|line| line.width > 0.0).collect();
+        if let Some(first) = lines.first_mut() {
+            first.y += air;
+            first.height -= air;
+        }
+        if let Some(last) = lines.last_mut() {
+            last.height -= air;
+        }
+        lines
+    }
 }
 
 pub fn stick(name: &str, at: &Rect) -> Stick {

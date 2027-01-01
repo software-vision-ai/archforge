@@ -71,10 +71,12 @@ impl Side {
     }
 
     fn span(self, o: &Outline) -> (f64, f64) {
-        if o.shape != Shape::Stick {
-            return self.along(&o.body);
-        }
-        let limbs = limbs(&o.body, stick_scale(&o.body));
+        let (start, long) = self.along(&o.body);
+        let limbs = match o.shape {
+            Shape::Box => return (start, long),
+            Shape::Ellipse => return (start + long / 6.0, long * 2.0 / 3.0),
+            Shape::Stick => limbs(&o.body, stick_scale(&o.body)),
+        };
         match self {
             Side::Left | Side::Right => (limbs.hands[0].1, 0.0),
             Side::Top => (limbs.neck.0, 0.0),
@@ -189,11 +191,8 @@ pub fn between(way: Way, from: &Outline, to: &Outline, at: (f64, f64), via: &[P]
 }
 
 fn ended(mut points: Vec<P>, o: &Outline) -> Vec<P> {
-    if o.is_card() {
-        return points;
-    }
-    let met = points.windows(2).enumerate().find_map(|(i, leg)| Some((i, o.first_met(leg[0], leg[1])?)));
-    if let Some((i, at)) = met.filter(|(_, at)| !same(*at, points[0])) {
+    let met = points.windows(2).enumerate().find_map(|(i, leg)| Some((i, o.cut(leg[0], leg[1])?)));
+    if let Some((i, at)) = met {
         points.truncate(i + 1);
         if !same(at, points[i]) {
             points.push(at);
@@ -235,26 +234,25 @@ fn facing(from: &Rect, to: &Rect) -> Option<(Side, Side)> {
 fn right_angled(from: &Outline, to: &Outline, at: (f64, f64)) -> Vec<P> {
     let (room, far) = (from.extent(), to.extent());
     let Some((out, into)) = facing(&room, &far) else { return straight(from, to, &[]) };
+    if let Some(line) = unbroken((out, from), (into, to)) {
+        return simplify(line.to_vec());
+    }
     let (a, b) = (out.port(from, at.0), into.port(to, at.1));
     let (edge, other) = (out.mid(&room, 0.5), into.mid(&far, 0.5));
-    let points = if let Some(along) = shared(out.span(from), into.span(to)) {
-        vec![out.meets(from, along), into.meets(to, along)]
-    } else if out.flat() {
+    simplify(if out.flat() {
         let mx = (edge.0 + other.0) / 2.0;
         vec![a, (mx, a.1), (mx, b.1), b]
     } else {
         let my = (edge.1 + other.1) / 2.0;
         vec![a, (a.0, my), (b.0, my), b]
-    };
-    simplify(points)
+    })
 }
 
-fn shared(a: (f64, f64), b: (f64, f64)) -> Option<f64> {
-    let wide = |(from, long): (f64, f64)| if long > 0.0 { (from, from + long) } else { (from - SHARED / 2.0, from + SHARED / 2.0) };
-    let (one, other) = (wide(a), wide(b));
-    let (low, high) = (one.0.max(other.0), one.1.min(other.1));
-    let least = if a.1.min(b.1) > 0.0 { SHARED } else { SHARED - 1e-6 };
-    (high - low >= least).then_some((low + high) / 2.0)
+fn unbroken((out, from): (Side, &Outline), (into, to): (Side, &Outline)) -> Option<[P; 2]> {
+    let ((a, long), (b, far)) = (out.span(from), into.span(to));
+    let (low, high) = (a.max(b), (a + long).min(b + far));
+    let along = (high - low >= SHARED.min(long).min(far)).then_some((low + high) / 2.0)?;
+    Some([out.meets(from, along), into.meets(to, along)])
 }
 
 fn through(from: &Outline, to: &Outline, via: &[P]) -> Vec<P> {
@@ -264,20 +262,18 @@ fn through(from: &Outline, to: &Outline, via: &[P]) -> Vec<P> {
         bends.push(q);
     }
     let last = bends[bends.len() - 1];
+    let into = |before: Option<P>| if to.is_card() { entering(&to.body, last) } else { arriving(to, last, before) };
     let mut points = if from.is_card() {
         let start = facing_point(&from.body, via[0]);
         vec![start, (via[0].0, start.1)]
     } else {
-        arriving(from, via[0], bends.iter().copied().find(|q| !same(*q, via[0])))
-    };
-    let end = if to.is_card() {
-        entering(&to.body, last)
-    } else {
-        let mut way = arriving(to, last, bends.iter().rev().copied().find(|q| !same(*q, last)));
+        let after = bends.iter().copied().find(|q| !same(*q, via[0])).or_else(|| into(None).first().copied());
+        let mut way = arriving(from, via[0], after);
         way.reverse();
         way
     };
     points.extend(bends);
+    let end = into(points.iter().rev().copied().find(|q| !same(*q, last)));
     points.extend(end);
     simplify(points)
 }
@@ -301,36 +297,75 @@ fn facing_point(r: &Rect, q: P) -> P {
     }
 }
 
-fn arriving(o: &Outline, q: P, before: Option<P>) -> Vec<P> {
-    let beside = |reach: Option<(f64, f64)>, at: f64| reach.and_then(|(low, high)| if at <= low { Some(low) } else { (at >= high).then_some(high) });
-    let level = beside(o.across(q.1), q.0).map(|x| vec![q, (x, q.1)]);
-    let upright = beside(o.down(q.0), q.1).map(|y| vec![q, (q.0, y)]);
-    let to_side = |side: Side| {
-        let end = side.port(o, 0.5);
-        vec![q, if side.flat() { (q.0, end.1) } else { (end.0, q.1) }, end]
-    };
-    let ways = level.into_iter().chain(upright).chain(SIDES.map(to_side)).map(|way| ended(way, o));
-    let worth = |way: &Vec<P>| {
-        let all: Vec<P> = before.into_iter().chain(way.iter().copied()).collect();
-        let legs: Vec<P> = all.windows(2).map(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1)).filter(|leg| !same(*leg, (0.0, 0.0))).collect();
-        let (mut back, mut turns) = (0usize, 0usize);
-        for w in legs.windows(2) {
-            let (along, across) = (w[0].0 * w[1].0 + w[0].1 * w[1].1, w[0].0 * w[1].1 - w[0].1 * w[1].0);
-            back += usize::from(across.abs() <= 1e-9 && along < 0.0);
-            turns += usize::from(across.abs() > 1e-9);
-        }
-        (back, turns, legs.iter().map(|leg| leg.0.abs() + leg.1.abs()).sum::<f64>())
-    };
-    let best = ways.min_by(|a, b| {
-        let (a, b) = (worth(a), worth(b));
-        (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2))
-    });
-    let mut way = best.unwrap_or_default();
-    way.reverse();
-    way
+struct Arrival {
+    way: Vec<P>,
+    flaws: usize,
 }
 
-fn same(a: P, b: P) -> bool {
+fn arriving(o: &Outline, q: P, before: Option<P>) -> Vec<P> {
+    let mut ways = if o.covers(q) { leaving(o, q) } else { straight_on(o, q) };
+    ways.extend(turning(o, q));
+    let best = ways.into_iter().map(|arrival| (worth(&arrival, q, before), arrival.way)).min_by(|(a, _), (b, _)| {
+        let ((back, bends, long), (other_back, other_bends, other_long)) = (a, b);
+        (back, bends).cmp(&(other_back, other_bends)).then(long.total_cmp(other_long))
+    });
+    best.map_or_else(|| vec![o.exit(q)], |(_, way)| way)
+}
+
+fn leaving(o: &Outline, q: P) -> Vec<Arrival> {
+    let level = o.across(q.1).map(|(left, right)| [(left, q.1), (right, q.1)]);
+    let upright = o.down(q.0).map(|(top, bottom)| [(q.0, top), (q.0, bottom)]);
+    level.into_iter().chain(upright).flatten().map(|end| Arrival { way: vec![end], flaws: 0 }).collect()
+}
+
+fn straight_on(o: &Outline, q: P) -> Vec<Arrival> {
+    let (all, (cx, cy)) = (o.extent(), centre(&o.body));
+    let under = if o.shape == Shape::Stick { o.body.y + o.body.height } else { all.y + all.height };
+    let across = (if q.0 < cx { all.x + all.width } else { all.x }, q.1);
+    let down = (q.0, if q.1 < cy { under } else { all.y });
+    let named = name_of(o).is_some_and(|name| [name.y, name.y + name.height].iter().any(|edge| (edge - q.1).abs() < 1e-9));
+    let met = |end: P, by: P| {
+        let grazes = o.shape == Shape::Ellipse && [-1.0, 1.0].iter().any(|side| o.first_met(shifted(q, by, *side), shifted(end, by, *side)).is_none());
+        Some(Arrival { way: vec![o.first_met(q, end)?], flaws: if grazes { 2 } else { 0 } })
+    };
+    let level = (!named).then(|| met(across, (0.0, SHARED / 2.0))).flatten();
+    level.into_iter().chain(met(down, (SHARED / 2.0, 0.0))).collect()
+}
+
+fn turning(o: &Outline, q: P) -> impl Iterator<Item = Arrival> {
+    let name = name_of(o).map(|name| [Side::Left, Side::Right].map(|side| (side, side.meets(o, centre(&name).1))));
+    let ports: Vec<(Side, P)> = SIDES.iter().map(|side| (*side, side.port(o, 0.5))).chain(name.into_iter().flatten()).collect();
+    let open = o.shape == Shape::Stick;
+    ports.into_iter().filter_map(move |(side, end)| {
+        let (corner, (dx, dy)) = (if side.flat() { (q.0, end.1) } else { (end.0, q.1) }, side.out());
+        let room = (corner.0 - end.0) * dx + (corner.1 - end.1) * dy;
+        let tight = room < MARGIN && !(open && side.flat());
+        (room > 1e-6).then(|| Arrival { way: vec![corner, end], flaws: usize::from(tight) })
+    })
+}
+
+fn worth(Arrival { way, flaws }: &Arrival, q: P, before: Option<P>) -> (usize, usize, f64) {
+    let all: Vec<P> = before.into_iter().chain([q]).chain(way.iter().copied()).collect();
+    let legs: Vec<P> = all.windows(2).map(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1)).filter(|leg| !same(*leg, (0.0, 0.0))).collect();
+    let (mut back, mut turns) = (0usize, 0usize);
+    for w in legs.windows(2) {
+        let (along, across) = (w[0].0 * w[1].0 + w[0].1 * w[1].1, w[0].0 * w[1].1 - w[0].1 * w[1].0);
+        back += usize::from(across.abs() <= 1e-9 && along < 0.0);
+        turns += usize::from(across.abs() > 1e-9);
+    }
+    let unbent = usize::from(before.is_some() && way.len() > 1 && legs.len() > turns + 1);
+    (back, turns + unbent + flaws, legs.iter().map(|leg| leg.0.abs() + leg.1.abs()).sum())
+}
+
+fn name_of(o: &Outline) -> Option<Rect> {
+    o.name.iter().copied().reduce(|all, line| all.union(&line))
+}
+
+fn shifted(at: P, by: P, times: f64) -> P {
+    (at.0 + by.0 * times, at.1 + by.1 * times)
+}
+
+pub(crate) fn same(a: P, b: P) -> bool {
     (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
 }
 
@@ -402,7 +437,7 @@ fn lines(mut at: Vec<f64>) -> Vec<f64> {
 
 fn avoiding(source: &Outline, target: &Outline, at: (f64, f64), boxes: &[Rect]) -> Option<Vec<P>> {
     let (from, to) = (&source.extent(), &target.extent());
-    facing(from, to)?;
+    let (out, into) = facing(from, to)?;
     let far = |r: &Rect| [r.x, r.y, r.x + r.width, r.y + r.height].iter().any(|v| v.abs() > FAR);
     if far(from) || far(to) {
         return None;
@@ -430,6 +465,15 @@ fn avoiding(source: &Outline, target: &Outline, at: (f64, f64), boxes: &[Rect]) 
         };
         walls.sort_by(|p, q| distance(p).total_cmp(&distance(q)));
         walls.truncate(MAX_WALLS);
+    }
+    let clear = |[a, b]: &[P; 2]| {
+        let run = Rect::new(a.0.min(b.0), a.1.min(b.1), (b.0 - a.0).abs(), (b.1 - a.1).abs());
+        !walls.iter().chain(boxes).any(|w| w.x < run.x + run.width && run.x < w.x + w.width && w.y < run.y + run.height && run.y < w.y + w.height)
+    };
+    if !(source.is_card() && target.is_card())
+        && let Some(line) = unbroken((out, source), (into, target)).filter(clear)
+    {
+        return Some(line.to_vec());
     }
     let key = {
         let mut h = std::collections::hash_map::DefaultHasher::new();

@@ -104,7 +104,7 @@ use std::sync::Arc;
 
 use archforge_diagram::figure::{Card, Line, stick};
 use archforge_diagram::grid::Outline;
-use archforge_diagram::{LineRole, Notation, ProjectView, Rect};
+use archforge_diagram::{LineRole, Notation, ProjectView, Rect, Routing};
 use archforge_mof::{ClassId, MetaError, Obj, Store, Universe};
 
 pub use generated::classes::*;
@@ -179,6 +179,10 @@ impl Notation for UmlNotation {
         } else {
             archforge_diagram::arrange::Layout::Layers
         }
+    }
+
+    fn routing(&self, kind: &str) -> Routing {
+        if kind == USE_CASE_DIAGRAM { Routing::Straight } else { Routing::RightAngled }
     }
 
     fn is_of(&self, kind: &str, class: ClassId) -> bool {
@@ -265,7 +269,7 @@ impl Notation for UmlNotation {
         match store.class_of(element).ok()? {
             c if c == ACTOR => {
                 let placed = stick(&archforge_core::name_of(store, element), at);
-                Some(Outline::stick(placed.figure, placed.name.into_iter().filter(|line| line.width > 0.0).collect()))
+                Some(Outline::stick(placed.figure, placed.letters()))
             }
             c if c == USE_CASE => Some(Outline::ellipse(*at)),
             _ => None,

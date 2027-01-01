@@ -1,6 +1,7 @@
 use archforge_engine::{BindingFault, CommandError, Reason};
 use archforge_mof::{Invalid, Obj, PropId, Store, Value};
 
+use crate::Routing;
 use crate::commands::name_or_id;
 use crate::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
 
@@ -19,7 +20,7 @@ pub fn is_first(store: &Store, kind: &str, element: Obj) -> bool {
 
 pub fn new_diagram_bound(
     store: &mut Store,
-    kind: &str,
+    (kind, routing): (&str, Routing),
     name: &str,
     element: Option<Obj>,
     home: Option<(Obj, PropId)>,
@@ -27,7 +28,7 @@ pub fn new_diagram_bound(
 ) -> Result<Obj, Invalid> {
     let first = element.filter(|e| binds && is_first(store, kind, *e));
     store.transaction(|st| {
-        let d = crate::commands::new_diagram(st, kind, name, element, home)?;
+        let d = crate::commands::new_diagram(st, (kind, routing), name, element, home)?;
         if let Some(owner) = first {
             let binding = st.create(crate::DEFAULT_DIAGRAM_BINDING)?;
             st.set(binding, OWNER_ELEMENT, Value::Ref(owner))?;

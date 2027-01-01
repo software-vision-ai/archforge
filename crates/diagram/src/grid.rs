@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::figure::{Limbs, limbs, stick_scale};
-use crate::route::P;
+use crate::route::{P, same};
 use crate::rules::{MAX_COORD, MAX_SIZE, real};
 use crate::{DiagramView, LineRole, ProjectView, diagram, edge, node, node_tree, point};
 
@@ -40,7 +40,7 @@ impl Rect {
         (self.x + self.width / 2.0, self.y + self.height / 2.0)
     }
 
-    fn union(&self, o: &Rect) -> Rect {
+    pub(crate) fn union(&self, o: &Rect) -> Rect {
         let (x, y) = (self.x.min(o.x), self.y.min(o.y));
         Rect { x, y, width: (self.x + self.width).max(o.x + o.width) - x, height: (self.y + self.height).max(o.y + o.height) - y }
     }
@@ -156,7 +156,8 @@ impl Part {
                 let ((cx, cy), (wide, high)) = (r.center(), (r.width / 2.0, r.height / 2.0));
                 let ((u, v), (du, dv)) = (((x - cx) / wide, (y - cy) / high), (dx / wide, dy / high));
                 let (long, along) = (du * du + dv * dv, u * du + v * dv);
-                let half = (along * along - long * (u * u + v * v - 1.0)).sqrt();
+                let square = along * along - long * (u * u + v * v - 1.0);
+                let half = (square > CLOSE * long).then(|| square.sqrt())?;
                 ((-along - half) / long, (-along + half) / long)
             }
             Part::Stroke(a, b) => {
@@ -223,6 +224,18 @@ impl Outline {
         Some((from.0 + by.0 * share, from.1 + by.1 * share))
     }
 
+    pub fn covers(&self, (px, py): P) -> bool {
+        self.parts().into_iter().any(|part| match part {
+            Part::Area(r) => r.contains(px, py),
+            Part::Oval(r) => Shape::Ellipse.contains(&r, px, py),
+            Part::Stroke(..) => false,
+        })
+    }
+
+    pub fn cut(&self, from: P, to: P) -> Option<P> {
+        self.first_met(from, to).filter(|at| !self.is_card() && !same(*at, from))
+    }
+
     fn parts(&self) -> Vec<Part> {
         let mut parts: Vec<Part> = self.name.iter().map(|line| Part::Area(*line)).collect();
         match self.shape {
@@ -272,7 +285,9 @@ fn crossed(from: f64, by: f64, low: f64, high: f64) -> Option<(f64, f64)> {
 }
 
 pub fn note_link(source: &Outline, target: &Outline) -> [(f64, f64); 2] {
-    [source.exit(target.body.center()), target.exit(source.body.center())]
+    let (from, to) = (source.exit(target.body.center()), target.exit(source.body.center()));
+    let to = target.cut(from, to).unwrap_or(to);
+    [source.cut(to, from).unwrap_or(from), to]
 }
 
 struct NodeItem {

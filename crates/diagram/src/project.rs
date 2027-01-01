@@ -54,6 +54,10 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (kind, ty);
         crate::arrange::Layout::Layers
     }
+    fn routing(&self, kind: &str) -> crate::Routing {
+        let _ = kind;
+        crate::Routing::RightAngled
+    }
     fn needs_element(&self, kind: &str) -> bool {
         let _ = kind;
         false
@@ -463,6 +467,10 @@ impl DiagramView for ProjectView {
 
     fn layout(&self, kind: &str, ty: Option<&str>) -> crate::arrange::Layout {
         self.of_kind(kind).map_or(crate::arrange::Layout::Layers, |n| n.layout(kind, ty))
+    }
+
+    fn routing(&self, kind: &str) -> crate::Routing {
+        self.of_kind(kind).map_or(crate::Routing::RightAngled, |n| n.routing(kind))
     }
 
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String> {

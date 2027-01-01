@@ -420,7 +420,7 @@ fn a_project_saved_with_names_the_old_check_refused_opens_and_one_kind_named_twi
     for name in ["Main", "MAIN"] {
         archforge_diagram::commands::new_diagram(
             &mut st,
-            archforge_uml::STRUCTURE_DIAGRAM,
+            (archforge_uml::STRUCTURE_DIAGRAM, archforge_diagram::Routing::RightAngled),
             name,
             Some(sales),
             Some((model, archforge_core::model::MEMBER)),

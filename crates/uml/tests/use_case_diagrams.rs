@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_diagram::grid::Outline;
-use archforge_diagram::{DIAGRAM, Notation, ProjectView, Rect};
+use archforge_diagram::grid::{Outline, Shape};
+use archforge_diagram::{DIAGRAM, Notation, ProjectView, Rect, Routing, Way};
 use archforge_engine::{EngineError, Options, ParticipationRule, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
 use archforge_uml as u;
@@ -105,6 +105,41 @@ fn uml_draws_use_case_diagrams_which_have_no_types() {
     let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
     let read = s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value;
     assert_eq!((read["kind"].as_str(), read["element"].as_str()), (Some(USE_CASE_DIAGRAM), Some(sales.as_str())), "{read}");
+}
+
+#[test]
+fn a_new_use_case_diagram_draws_straight_lines_and_a_structure_diagram_right_angled_ones() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Shop" }));
+    let goals = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let parts = diagram(&mut s, STRUCTURE_DIAGRAM, &sales, "Parts");
+    let of_profile = run(&mut s, "uml.profile.diagram", json!({ "profile": profile }));
+    let at_revision = json!({ "history": s.token().history, "revision": s.token().revision });
+    let replaced = json!({ "diagram": parts, "create_replacement": { "name": "Parts anew" }, "expected_revision": at_revision });
+    let replaced = s.execute("diagram.remove", &replaced).unwrap().value["replacement"].as_str().unwrap().to_string();
+    let look = |s: &S, d: &str| {
+        let style = s.doc().get(at(s, d), archforge_diagram::diagram::STYLE).unwrap().as_ref().unwrap();
+        let of = |prop| s.doc().get(style, prop).unwrap().clone();
+        (of(archforge_diagram::style::ROUTING), of(archforge_diagram::style::AVOID))
+    };
+    let drawn = |routing: Routing, avoid| (Value::Enum(routing.index()), Value::Bool(avoid));
+    assert_eq!(look(&s, &goals), drawn(Routing::Straight, false));
+    for d in [&of_profile, &replaced] {
+        assert_eq!(look(&s, d), drawn(Routing::RightAngled, true));
+    }
+    let [member, lend] = [("uml.actor.add", "package", "Member"), ("uml.use-case.add", "owner", "Lend a book")]
+        .map(|(cmd, owner, name)| run(&mut s, cmd, json!({ owner: sales, "name": name })));
+    let nodes = [(&member, 60), (&lend, 400)].map(|(e, x)| run(&mut s, "diagram.place", json!({ "diagram": goals, "element": e, "x": x, "y": 60 })));
+    let line = run(&mut s, "uml.association.add", json!({ "from": member, "to": lend }));
+    let edge = json!({ "diagram": goals, "element": line, "source": nodes[0], "target": nodes[1] });
+    let edge = run(&mut s, "diagram.connect", edge);
+    let way = |s: &S| archforge_diagram::route::way_of(s.doc(), at(s, &edge));
+    assert_eq!(way(&s), Way::Straight);
+    s.execute("diagram.style", &json!({ "ids": [goals], "routing": "right-angled", "avoid": true })).unwrap();
+    assert_eq!(way(&s), Way::Avoiding, "the diagram's own choice");
+    s.execute("diagram.style", &json!({ "ids": [edge], "routing": "curved" })).unwrap();
+    assert_eq!(way(&s), Way::Curved, "the line's own choice");
 }
 
 const CONTEXTS: [ClassId; 10] =
@@ -593,14 +628,115 @@ fn apart(p: (f64, f64), [a, b]: [(f64, f64); 2]) -> f64 {
     (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
 }
 
-fn within(o: &Outline, by: f64, (x, y): (f64, f64)) -> bool {
-    let grown = |r: &Rect| Rect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by);
-    o.shape.contains(&grown(&o.body), x, y) || o.name.iter().any(|r| r.width + by > 0.0 && r.height + by > 0.0 && grown(r).contains(x, y))
+fn strokes(o: &Outline) -> Vec<[(f64, f64); 2]> {
+    use archforge_diagram::figure::{limbs, stick_scale};
+    let round = |r: &Rect| -> Vec<[(f64, f64); 2]> {
+        let on = |i: u32| {
+            let turn = f64::from(i) * std::f64::consts::TAU / 720.0;
+            (r.center().0 + r.width / 2.0 * turn.cos(), r.center().1 + r.height / 2.0 * turn.sin())
+        };
+        (0..720).map(|i| [on(i), on(i + 1)]).collect()
+    };
+    let edges = |r: &Rect| -> Vec<[(f64, f64); 2]> {
+        let [a, b, c, d] = [(r.x, r.y), (r.x + r.width, r.y), (r.x + r.width, r.y + r.height), (r.x, r.y + r.height)];
+        vec![[a, b], [b, c], [c, d], [d, a]]
+    };
+    let mut all = match o.shape {
+        Shape::Box => edges(&o.body),
+        Shape::Ellipse => round(&o.body),
+        Shape::Stick => {
+            let drawn = limbs(&o.body, stick_scale(&o.body));
+            let mut all = round(&drawn.head);
+            all.extend([[drawn.neck, drawn.hip], drawn.hands, [drawn.hip, drawn.feet[0]], [drawn.hip, drawn.feet[1]]]);
+            all
+        }
+    };
+    all.extend(o.name.iter().flat_map(edges));
+    all
+}
+
+fn gap(o: &Outline, p: (f64, f64)) -> f64 {
+    strokes(o).into_iter().map(|stroke| apart(p, stroke)).fold(f64::INFINITY, f64::min)
+}
+
+fn meet([a, b]: [(f64, f64); 2], [c, d]: [(f64, f64); 2]) -> bool {
+    let side = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
+    side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
+}
+
+fn runs_through(o: &Outline, points: &[(f64, f64)]) -> bool {
+    const SHORT: f64 = 0.05;
+    let mut legs: Vec<[(f64, f64); 2]> = points.windows(2).map(|w| [w[0], w[1]]).collect();
+    let nearer = |a: (f64, f64), b: (f64, f64)| {
+        let share = SHORT / (b.0 - a.0).hypot(b.1 - a.1).max(SHORT);
+        (a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share)
+    };
+    if let Some(first) = legs.first_mut() {
+        first[0] = nearer(first[0], first[1]);
+    }
+    if let Some(last) = legs.last_mut() {
+        last[1] = nearer(last[1], last[0]);
+    }
+    let drawn = strokes(o);
+    legs.iter().any(|leg| drawn.iter().any(|stroke| meet(*leg, *stroke)))
+}
+
+fn turns_back(points: &[(f64, f64)]) -> bool {
+    points.windows(3).any(|w| {
+        let ((ax, ay), (bx, by)) = ((w[1].0 - w[0].0, w[1].1 - w[0].1), (w[2].0 - w[1].0, w[2].1 - w[1].1));
+        (ax * by - ay * bx).abs() < 1e-6 && ax * bx + ay * by < 0.0
+    })
 }
 
 #[test]
-fn a_lone_line_runs_level_and_leaves_an_actor_at_the_arms() {
+fn a_line_between_figures_side_by_side_takes_no_small_step() {
     use archforge_diagram::Grid;
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let [member, clerk] = ["Member", "Clerk"].map(|name| run(&mut s, "uml.actor.add", json!({ "package": sales, "name": name })));
+    let goal = run(&mut s, "uml.use-case.add", json!({ "owner": sales, "name": "Lend" }));
+    let a = run(&mut s, "uml.association.add", json!({ "from": member, "to": goal }));
+    run(&mut s, "uml.association.add", json!({ "from": clerk, "to": goal }));
+    let place = |s: &mut S, o: &str, x: i32, y: i32| run(s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": y }));
+    let (actor, ellipse) = (place(&mut s, &member, 0, 0), place(&mut s, &goal, 0, 0));
+    run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    let view = ProjectView::new(ALONE);
+    let (mut level, mut upright, mut was) = (0, 0, (0, 0));
+    for alone in [true, false] {
+        if !alone {
+            place(&mut s, &clerk, -400, 400);
+            run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+        }
+        for avoid in [true, false] {
+            run(&mut s, "diagram.style", json!({ "ids": [d], "routing": "right-angled", "avoid": avoid }));
+            for (x, y) in (-60_i32..=60).step_by(4).flat_map(|by| [(300, by), (-380, by), (by - 34, 300), (by - 34, -240)]) {
+                run(&mut s, "diagram.move", json!({ "nodes": [ellipse], "dx": x - was.0, "dy": y - was.1 }));
+                was = (x, y);
+                let st = s.doc();
+                let grid = Grid::build_drawn(st, &view, at(&s, &d));
+                let line = grid.line(archforge_diagram::commands::edges_showing(st, at(&s, &d), at(&s, &a))[0]).unwrap();
+                let [from, to] = [&actor, &ellipse].map(|n| grid.outline(at(&s, n)).unwrap().body);
+                let how = format!("alone {alone}, avoid {avoid}, {x}, {y}: {line:?}");
+                let steps = line.windows(2).map(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs());
+                assert!(steps.fold(f64::INFINITY, f64::min) > 12.0, "a small step, {how}");
+                let arms = from.y + 32.0;
+                if x.abs() > 200 && (to.center().1 - arms).abs() <= 20.0 {
+                    level += 1;
+                    assert!(line.len() == 2 && (line[0].1 - arms).abs() < 1e-3, "level at the arms, {how}");
+                } else if x.abs() < 200 && (to.center().0 - from.center().0).abs() <= 50.0 {
+                    upright += 1;
+                    assert_eq!(line.len(), 2, "upright, {how}");
+                }
+            }
+        }
+    }
+    assert!(level > 60 && upright > 120, "{level} level, {upright} upright");
+}
+
+#[test]
+fn a_bent_line_stays_where_it_was_put_and_ends_on_the_near_side() {
+    use archforge_diagram::{Grid, grid::bounds_of};
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
@@ -610,33 +746,63 @@ fn a_lone_line_runs_level_and_leaves_an_actor_at_the_arms() {
     let place = |s: &mut S, o: &str| run(s, "diagram.place", json!({ "diagram": d, "element": o, "x": 0, "y": 0 }));
     let (actor, ellipse) = (place(&mut s, &member), place(&mut s, &goal));
     run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    let edge = {
+        let e = archforge_diagram::commands::edges_showing(s.doc(), at(&s, &d), at(&s, &a))[0];
+        s.doc().uuid(e).unwrap().to_string()
+    };
     let view = ProjectView::new(ALONE);
-    let (mut level, mut upright, mut was) = (0, 0, (0, 0));
+    let line = |s: &S| Grid::build_drawn(s.doc(), &view, at(s, &d)).line(at(s, &edge)).unwrap().to_vec();
+    let bent = |s: &mut S, points: &[(f64, f64)]| {
+        let points: Vec<Json> = points.iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+        run(s, "diagram.route", json!({ "edge": edge, "points": points }));
+    };
+    let (mut level, mut upright) = (0, 0);
     for avoid in [true, false] {
         run(&mut s, "diagram.style", json!({ "ids": [d], "routing": "right-angled", "avoid": avoid }));
-        for (x, y) in (-60_i32..=60).step_by(4).flat_map(|by| [(300, by), (-380, by), (by - 34, 300), (by - 34, -240)]) {
-            run(&mut s, "diagram.move", json!({ "nodes": [ellipse], "dx": x - was.0, "dy": y - was.1 }));
-            was = (x, y);
-            let st = s.doc();
-            let grid = Grid::build_drawn(st, &view, at(&s, &d));
-            let line = grid.line(archforge_diagram::commands::edges_showing(st, at(&s, &d), at(&s, &a))[0]).unwrap();
-            let [from, to] = [&actor, &ellipse].map(|n| grid.outline(at(&s, n)).unwrap().body);
-            let beside = x.abs() > 200;
-            let jogs = line.windows(2).map(|w| if beside { w[0].1 - w[1].1 } else { w[0].0 - w[1].0 }).map(f64::abs);
-            let jog = jogs.fold(0.0, f64::max);
-            assert!(!(1e-6..=12.0).contains(&jog), "{avoid} {x}, {y}: a step of {jog} in {line:?}");
-            let arms = from.y + 32.0;
-            if beside && (to.center().1 - arms).abs() <= 20.0 {
-                level += 1;
-                assert_eq!(line.len(), 2, "{avoid} {x}, {y}: {line:?}");
-                assert!(!avoid || (line[0].1 - arms).abs() < 1e-3, "{x}, {y}: {line:?} at the arms, {arms}");
-            } else if !beside && (to.center().0 - from.center().0).abs() <= 50.0 {
-                upright += 1;
-                assert_eq!(line.len(), 2, "{avoid} {x}, {y}: {line:?}");
+        for (x, y) in [(300, -20), (-400, 10), (-34, -240), (-34, 260), (300, 200), (-400, -220)] {
+            let was = bounds_of(s.doc(), at(&s, &ellipse));
+            bent(&mut s, &[]);
+            run(&mut s, "diagram.move", json!({ "nodes": [ellipse], "dx": f64::from(x) - was.x, "dy": f64::from(y) - was.y }));
+            let plain = line(&s);
+            for (k, by) in (0..plain.len() - 1).flat_map(|k| (-90..=90).map(move |by| (k, f64::from(by)))) {
+                let mut moved = plain.clone();
+                let flat = (moved[k].1 - moved[k + 1].1).abs() < 1e-6;
+                for p in &mut moved[k..=k + 1] {
+                    if flat { p.1 += by } else { p.0 += by }
+                }
+                let kept = if moved.len() == 2 { &moved[..] } else { &moved[1..moved.len() - 1] };
+                bent(&mut s, kept);
+                let (now, put) = (line(&s), if flat { moved[k].1 } else { moved[k].0 });
+                let grid = Grid::build_drawn(s.doc(), &view, at(&s, &d));
+                let [from, to] = [&actor, &ellipse].map(|n| grid.outline(at(&s, n)).unwrap());
+                let (first, last) = (now[0], now[now.len() - 1]);
+                let how = format!("avoid {avoid}, {x}, {y}, leg {k} of {plain:?} by {by}: {now:?}");
+                for (o, end) in [(from, first), (to, last)] {
+                    assert!(gap(o, end) <= 4.0 && !runs_through(o, &now), "{how}");
+                }
+                assert!(now.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6) && !turns_back(&now), "{how}");
+                if plain.len() > 2 {
+                    continue;
+                }
+                let arms = from.body.y + 32.0;
+                if y < -100 {
+                    assert!(first.1 <= arms + 1e-3, "through the actor, {how}");
+                } else if y > 100 {
+                    assert!(first.1 >= from.name[0].y, "through the actor, {how}");
+                }
+                let (middle, half) = if flat { (to.body.center().1, to.body.height / 2.0) } else { (to.body.center().0, to.body.width / 2.0) };
+                if (put - middle).abs() < half - 5.0 {
+                    let end = if flat { last.1 } else { last.0 };
+                    assert!((end - put).abs() < 1e-3, "a hook at the curve, {how}");
+                    if by.abs() <= 19.0 {
+                        assert_eq!(now.len(), 2, "straight on, {how}");
+                        (level, upright) = (level + usize::from(flat), upright + usize::from(!flat));
+                    }
+                }
             }
         }
     }
-    assert!(level > 30 && upright > 60, "{level} level, {upright} upright");
+    assert!(level > 120 && upright > 120, "{level} level, {upright} upright");
 }
 
 #[test]
@@ -705,25 +871,20 @@ fn a_line_ends_at_the_figure_the_name_or_the_curve_however_it_runs() {
             let (source, target) = archforge_diagram::drawable(&st, *line).unwrap();
             let [from, to] = [source, target].map(|n| grid.outline(n).unwrap());
             let points = grid.line(*line).unwrap();
-            let said = || format!("{round} {way:?}: {points:?} from {from:?} to {to:?}");
-            let apart = !from.extent().intersects(&to.extent());
+            let bends = refs(&st, *line, archforge_diagram::edge::WAYPOINT);
+            let bends: Vec<[Value; 2]> = bends.iter().map(|b| [point::X, point::Y].map(|p| st.get(*b, p).unwrap())).collect();
+            let said = || format!("{round} {way:?} {bends:?}: {points:?} from {from:?} to {to:?}");
             for (o, end) in [(from, points[0]), (to, points[points.len() - 1])] {
-                assert!(within(o, 1e-6, end) && !within(o, -1e-6, end), "{end:?} is on no outline: {}", said());
+                assert!(gap(o, end) <= 4.0, "{end:?} is {} from what is drawn: {}", gap(o, end), said());
             }
-            let bends = refs(&st, *line, archforge_diagram::edge::WAYPOINT).len();
-            if matches!(way, Way::RightAngled | Way::Avoiding) && (apart || bends > 0) {
-                let square = points.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6);
-                assert!(square, "right angles: {}", said());
+            let square = points.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6);
+            let aside = !from.extent().intersects(&to.extent());
+            if matches!(way, Way::RightAngled | Way::Avoiding) && (aside || !bends.is_empty()) {
+                assert!(square && !turns_back(points), "right angles: {}", said());
             }
-            if !apart || bends > 0 || way == Way::Curved {
-                continue;
-            }
-            clear += 1;
-            for (a, b) in points.windows(2).map(|w| (w[0], w[1])) {
-                for share in (1..20).map(|i| f64::from(i) / 20.0) {
-                    let p = (a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share);
-                    assert!(!within(from, -1e-6, p) && !within(to, -1e-6, p), "{p:?} runs through an end of its own: {}", said());
-                }
+            if aside {
+                clear += 1;
+                assert!(!runs_through(from, points) && !runs_through(to, points), "runs through an end of its own: {}", said());
             }
         }
     }
@@ -807,19 +968,19 @@ fn a_notes_link_is_taken_wherever_it_is_drawn() {
                 );
             }
             for (o, end) in [(of_note, from), (outline, to)] {
-                assert!(within(o, 1e-6, end) && !within(o, -1e-6, end), "{round}: {end:?} on {o:?}");
+                assert!(gap(o, end) <= 4.0, "{round}: {end:?} on {o:?}");
             }
             let clear = !at.intersects(&of_note.body);
             if clear {
                 beside += 1;
                 through += usize::from(outline.name.iter().any(|line| (to.1 - line.y - line.height).abs() < 1e-6));
             }
+            assert!(!clear || !runs_through(of_note, &[from, to]) && !runs_through(outline, &[from, to]), "{round}: {from:?} to {to:?} runs through {of_note:?} or {outline:?}");
             for i in 1..40 {
                 let share = f64::from(i) / 40.0;
                 let p = (from.0 + (to.0 - from.0) * share, from.1 + (to.1 - from.1) * share);
-                assert!(!clear || !within(of_note, -1e-6, p) && !within(outline, -1e-6, p), "{round}: {p:?} runs through an end of its own");
                 match grid.hit(p.0, p.1).unwrap() {
-                    Hit::Node(over) => assert!(within(grid.outline(over).unwrap(), 0.0, p), "{round}: {p:?} taken by an empty margin"),
+                    Hit::Node(over) => assert!(grid.outline(over).unwrap().contains(p.0, p.1), "{round}: {p:?} taken by an empty margin"),
                     Hit::Edge(e) => {
                         let line = grid.line(e).unwrap();
                         assert!(e == *out || e == *back || apart(p, [line[0], line[1]]) <= 1e-9, "{round}: {p:?} taken by another line");
@@ -841,7 +1002,8 @@ fn an_actor_without_a_name_is_outlined_by_its_figure() {
     let outline = |st: &Store| UmlNotation.outline(st, actor, &Rect::new(0.0, 0.0, 172.0, 107.0)).unwrap();
     let below = Outline::whole(Rect::new(0.0, 400.0, 172.0, 80.0));
     let alone = outline(&st);
-    assert_eq!((&alone.name, note_link(&below, &alone)[1]), (&vec![], (86.0, alone.body.y + alone.body.height)));
+    let under = note_link(&below, &alone)[1];
+    assert!(alone.name.is_empty() && gap(&alone, under) < 0.05 && under.1 > alone.body.y + alone.body.height - 4.0, "{under:?} at a foot of {alone:?}");
     st.set(actor, u::named_element::NAME, Value::str("Member")).unwrap();
     let named = outline(&st);
     let [name] = named.name[..] else { panic!("one line: {named:?}") };
