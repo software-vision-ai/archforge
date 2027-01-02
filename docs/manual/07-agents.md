@@ -635,9 +635,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
   Activities, interactions and state machines come from projects another tool made, as Archforge does not make
   them yet. `diagram_add` refuses anything else, saying what the element is. The
-  diagram shows actors, use cases, the associations between them and notes: `diagram_place` puts an
-  actor of any package and a use case of any owner on it and refuses any other element,
-  `diagram_connect` draws an association, and `diagram_note` adds a note. It is never its package's
+  diagram shows actors, use cases, the associations and includes between them and notes:
+  `diagram_place` puts an actor of any package and a use case of any owner on it and refuses any
+  other element, `diagram_connect` draws an association or an include, and `diagram_note` adds a
+  note. It is never its package's
   default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
