@@ -353,15 +353,21 @@ that own use cases and offer them.
 - UC-36: the line of an include on a use case diagram (AR-978). The Relationship tool's chevron and the Model menu offer
   Association and Include, in this order, and the tool shows and keeps the kind taken, apart from a structure diagram's. A
   drag from the including use case to the included one makes the include and its line in one undo step and selects the
-  line: dashed, an open arrow at the included use case, «include» beside its middle and never on the line, on a use case
-  or on another word. A press on anything but a use case says at once where an include begins. The words while dragging
-  say what letting go does. A pair that includes already gets no second include: its line is selected, or drawn where the
-  diagram shows none. Let go anywhere but on a use case, nothing is made and the canvas says where it ends. Where a
-  circle would close, a dialog "This would create an include cycle" shows the two use cases with an arrow, names the way
+  line: dashed, an open arrow at the included use case, «include» beside its middle and never on the line. Where use cases
+  stand over the middle, the word stands beside a part of the line that shows. As long as there is room it keeps off the
+  use cases, off the names and end texts of other lines, whichever was drawn first, and off a boundary's border, keyword
+  and name. A press on anything but a use case says at once where an include begins. The words while dragging say what
+  letting go does. A pair that includes already gets no second include: its line is selected, or drawn where the diagram
+  shows none. Let go anywhere but on a use case, nothing is made and the canvas says where it ends. Where a circle would
+  close, a dialog "This would create an include cycle" shows the two use cases with an arrow, names the way
   back and says "No relationship was created."; Close, Enter and Escape close it and the keys are the canvas's again. An
   end moves onto another use case by its handle, and where that would close a circle the same dialog says "The
-  relationship was not changed." A use case dragged in from Models brings its includes. Lines between the same two
-  figures run side by side, and each is taken where it lies. A structure diagram refuses an include.
+  relationship was not changed." A use case dragged in from Models brings its includes, `diagram.place` does not and
+  says so, `diagram.connect-all` adds them. Lines between the same two figures run side by side, and each is taken where
+  it lies; curved ones keep their marks at the ends, as between two classes and two entities. Arrange moves a use case
+  aside that would hide an include between two others, where there is room. An include runs over a system boundary,
+  between two use cases in it and out of it, and the boundary is empty canvas to it: one let go there makes nothing. A
+  structure diagram refuses an include.
 
 ## How to get to it (user POV)
 
@@ -796,6 +802,17 @@ package.
     `diagram.connect-all` of a structure diagram adds no include.
   - While a drag holds over a use case, `element.remove` that one: the line follows the pointer, and letting go makes
     nothing. Take the tool again and have an agent add the same include while you drag: letting go draws its line.
+  - Stand three use cases in a column 20 apart with an include from the first to the third: «include» is beside the part
+    of the line that shows between two of them. Name an association (`diagram.label`) so that its name lies where the word
+    would stand, once with the association placed first and once with the include: the word gives way both times.
+  - Three use cases with the includes first to second, second to third and first to third, then Arrange: three arrows are
+    in sight, none under the second use case.
+  - Place a component as a boundary around two of them: an include inside it and one that leaves it are drawn over it and
+    taken there, with the word off the border and the boundary's texts at any size of it. Let an include go on its
+    border, its name and its empty inside: "Drop the line on the use case to include", and nothing is made. Nest two use
+    cases in it with `parent` and drag the boundary: their include goes along. Drag a use case they include from Models
+    into it: its includes come with it.
+  - Two lines between the same two classes, and two between the same two entities, all curved: each keeps its mark.
 
 - Use cases in Models (UC-25): a package `Services` with the class `Desk`, the enumeration `Kinds` and the actor
   `Member`. Right click `Services` (`workspace.explorer.row.<Services>`), `workspace.explorer.contextMenu.newInside` →
@@ -946,9 +963,9 @@ package.
   - With `workspace.tools.relationship` drag from `Member` to a use case inside, once with `Member` beside the boundary
     and once in it: the line is drawn over the boundary, also over a fill, and a click on it inside selects it. While the
     pointer is over the empty inside the hint says "Drop the line on a use case" and the boundary has no frame; let go
-    there, nothing is made. A press on the empty inside with the tool does nothing. Give the diagram right-angled lines:
-    the line still runs through the boundary. Drag the line's end onto the boundary: it stays where it was. A selected
-    boundary has no `workspace.canvas.adorn.connect`.
+    there, nothing is made. A press on the empty inside with the tool says where a line begins, as on the empty canvas,
+    and selects nothing. Give the diagram right-angled lines: the line still runs through the boundary. Drag the line's
+    end onto the boundary: it stays where it was. A selected boundary has no `workspace.canvas.adorn.connect`.
   - Resize by each handle, to the smallest and to a wide one. `$V exec diagram.get` of `Returns` and `Classes` is as before.
     Add attributes, operations, a stereotype and a nested class to `Desk`, and rename it: the boundary has the same place
     and size with the new name, and the card on `Classes` grows.

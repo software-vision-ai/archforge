@@ -2745,9 +2745,9 @@ what stands in it stays where it is, except a figure that an agent nested in it 
 dragged from **Models**.
 
 A boundary only shows the system. It has no attributes and no operations, and no line starts or ends at it: the line
-between an actor and a use case runs over it, and the relationships of a class are not drawn here. Drawing a use case
-inside it changes neither the use case's **Owner** nor its **Subjects**: move the use case in **Properties**, and let
-an agent add the system to its subjects, see
+between an actor and a use case and the arrow of an include run over it, and the relationships of a class are not drawn
+here. Drawing a use case inside it changes neither the use case's **Owner** nor its **Subjects**: move the use case in
+**Properties**, and let an agent add the system to its subjects, see
 [Use cases in the model](#use-cases-in-the-model).
 
 Select a boundary to see the **Properties** of the class or the component. Double-click the boundary, or press F2,
