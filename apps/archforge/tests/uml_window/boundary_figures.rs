@@ -876,6 +876,36 @@ fn a_boundary_takes_colours_and_a_width_of_its_own() {
 }
 
 #[test]
+fn a_boundary_without_a_fill_reads_on_the_fill_of_the_one_around_it() {
+    in_both_appearances(|theme| {
+        let Systems { mut h, lending, desk, kiosk, .. } = systems(theme);
+        let inner = sized(&mut h, &lending, &desk, (100, 100), (300, 240));
+        let outer = sized(&mut h, &lending, &kiosk, (40, 40), (560, 440));
+        h.run();
+        let drawn = |h: &Window| {
+            let words = [("«class»", KEYWORD_AT), ("Desk", NAME_AT)].map(|(text, by)| written(h, text, on(h, &inner, by)).expect("its words").1);
+            (look(h, &inner), words)
+        };
+        let inks = |dark: bool, fill: Option<Color32>| {
+            let p = palette(dark);
+            (Look { ink: p.text_secondary.into(), fill, width: BOUNDARY_LINE }, [p.text_secondary, p.text].map(Color32::from))
+        };
+        let fill = |h: &mut Window, node: &str, hex: &str| {
+            agent(h, "diagram.style", json!({ "ids": [node], "fill": hex }));
+            h.run();
+        };
+        assert_eq!(drawn(&h), inks(theme.is_dark(), None), "{theme:?}: neither has a fill");
+        for (hex, dark) in [("#EBF0FE", false), ("#1B2430", true)] {
+            fill(&mut h, &outer, hex);
+            assert_eq!(drawn(&h), inks(dark, None), "{theme:?}: on {hex}");
+        }
+        fill(&mut h, &inner, "#EBF0FE");
+        let (own, words) = drawn(&h);
+        assert_eq!((own.fill, words), (Some(Color32::from_hex("#EBF0FE").unwrap()), inks(false, None).1), "{theme:?}: on its own fill");
+    });
+}
+
+#[test]
 fn an_actor_in_a_boundary_reads_on_the_fill_behind_it() {
     in_both_appearances(|theme| {
         let Full { s: Systems { mut h, lending, kiosk, .. }, frame, stick, .. } = full(theme);

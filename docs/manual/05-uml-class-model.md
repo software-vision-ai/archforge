@@ -2708,15 +2708,15 @@ an agent add the system to its subjects, see
 
 Select a boundary to see the **Properties** of the class or the component. Double-click the boundary, or press F2,
 to rename the system in place, also where its name is out of view: the diagram then moves until the name shows. The
-new name shows on every diagram, in **Models** and among the subjects of use cases. A name too long for the rectangle ends in …; make the boundary wider, or rest the pointer on the name, to read
-it whole.
+new name shows on every diagram, in **Models** and among the subjects of use cases. A name too long for the rectangle
+ends in …; make the boundary wider, or rest the pointer on the name, to read it whole.
 
 Where a boundary stands, its size and its colours in **Appearance** belong to that one diagram. It keeps its size
 when the class gets more attributes or a longer name, and the card of the same class on a UML structure diagram stays
 as it is, whatever you do to the boundary. A boundary has no fill at first, so the canvas shows through. Once it has
-one, an actor in it is drawn dark on a light fill and light on a dark one. Drag a handle to make it wider, taller or
-both. **Link note** joins a note to it. **Arrange diagram** lays it out beside the other figures and does not keep use
-cases inside it yet.
+one, an actor in it, and a boundary in it that has none, is drawn dark on a light fill and light on a dark one. Drag a
+handle to make it wider, taller or both. **Link note** joins a note to it. **Arrange diagram** lays it out beside the
+other figures and does not keep use cases inside it yet.
 
 Delete takes a boundary off the diagram and leaves the class or the component in the model, and what stood inside it
 on the diagram, except a figure that an agent nested in it with `parent`, which goes too. Shift+Delete, or **Delete

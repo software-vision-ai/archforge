@@ -163,14 +163,18 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     let Some(figure) = Figure::drawn_as(c.card.tone) else { return false };
     let (z, look) = (d.view.zoom, look_of(d.store, c.node, node::STYLE));
     let name = c.card.title.text();
-    let p = if figure == Figure::Actor { palette_on_ground(d, c.rect.center()) } else { d.p };
+    let p = match figure {
+        Figure::Actor => palette_on_ground(d, c.rect.center()),
+        Figure::Boundary if look.fill.is_none() => palette_on_ground(d, c.rect.min + NAME_AT * z),
+        _ => d.p,
+    };
     let ink = figure.ink(&look, p);
     let at = figure.place(paint, &name, ink, &look, &d.model_rect(c.node), c.rect, z);
     figure.draw(paint, at.figure, &look, p, c.selected, z);
     let inner = paint.with_clip_rect(c.rect.intersect(paint.clip_rect()));
     let paint = if figure == Figure::Boundary { &inner } else { paint };
     if figure == Figure::Boundary {
-        let (ink, room) = (look.fill.map_or(d.p.text_secondary, |f| ink_for(f).text_secondary), c.rect.width() - 2.0 * NAME_AT.x * z);
+        let (ink, room) = (look.fill.map_or(p.text_secondary, |f| ink_for(f).text_secondary), c.rect.width() - 2.0 * NAME_AT.x * z);
         ux::text(paint, c.rect.min + vec2(NAME_AT.x, KEYWORD_TOP) * z, &say(&c.card.eyebrow), types::UI.scaled(z), ink, Some(room.max(0.0)));
     }
     let Ok(id) = d.store.uuid(c.node) else { return true };
