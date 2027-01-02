@@ -963,7 +963,8 @@ fn diagram_label<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     check_kind("kind", kind, "kind")?;
     let slots = ctx.view.text_slots(class);
     let Some(slot) = slots.iter().copied().find(|s| *s == kind) else {
-        let said = format!("{} has no text slot {kind:?}; it has {}", a_class(ctx.doc, class), slots.join(", "));
+        let has = if slots.is_empty() { "none".to_string() } else { slots.join(", ") };
+        let said = format!("{} has no text slot {kind:?}; it has {has}", a_class(ctx.doc, class));
         return Err(not_one_of("kind", said, WordPlace::TextSlot, kind, slots));
     };
     let labels = ctx.doc.list(e, edge::LABEL).map_err(fail)?;

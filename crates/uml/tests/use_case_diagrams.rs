@@ -523,6 +523,8 @@ fn an_include_is_drawn_from_the_including_goal_to_the_included_one_and_a_structu
         (Some("«include»"), true, [EndMark::None, EndMark::OpenArrow])
     );
     assert!(matches!(refused(&mut s, "diagram.connect", asked(0, 1)), Some(Reason::ShownAlready { .. })));
+    let (_, said) = refused_saying(&mut s, "diagram.label", json!({ "edge": edge, "kind": "name" }));
+    assert!(said.ends_with("an include has no text slot \"name\"; it has none"), "{said}");
     run(&mut s, "diagram.disconnect", json!({ "edge": edge }));
     assert!(edges_of(&mut s, &d).is_empty() && s.doc().is_alive(at(&s, &line)), "off the diagram, and still in the model");
     let classes = diagram(&mut s, STRUCTURE_DIAGRAM, &sales, "Parts");
