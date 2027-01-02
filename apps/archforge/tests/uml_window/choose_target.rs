@@ -572,6 +572,8 @@ fn goals_of_one_name_and_names_too_long_are_told_apart() {
             texts.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
             let [(name, a), (owner, b)] = &texts[..] else { panic!("{theme:?}: a name and an owner, {texts:?}") };
             assert!(row.contains_rect(*a) && row.contains_rect(*b) && a.right() + 6.0 <= b.left(), "{theme:?}: {texts:?} in {row:?}");
+            let own = said.rsplit(" › ").next().unwrap();
+            assert!(owner.ends_with(own), "{theme:?}: {said} shows its owner, {texts:?}");
             assert!(shown.insert((name.clone(), owner.clone())), "{theme:?}: {said} reads as another one does, {texts:?}");
         }
     });
