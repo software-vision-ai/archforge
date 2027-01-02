@@ -1371,8 +1371,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   subjects; they never change its owner, and a move never changes them. `diagram_place` and `diagram_move` never add
   one, so to draw a use case inside a system's boundary put `uml_use_case_subject_add` and the placement or the move
   in one batch. A subject stays while a diagram draws the use case inside its boundary: `uml_use_case_subject_remove`
-  is refused then and names each diagram and the node on it, which to move out with `diagram_move`, or to take off
-  with `diagram_unplace`, first or in the same batch. `uml_use_case_list` lists the use
+  is refused then. It names up to ten diagrams, each with the node on it, and counts the rest. Move each node out with
+  `diagram_move`, or take it off with `diagram_unplace`, first or in the same batch. `uml_use_case_list` lists the use
   cases of one owner, or without an owner those of the whole model, each with its id, name, description, owner,
   `path` from the root package down to its owner, subjects, extension points and extends, and under `includes` the id
   and the name of each use case it includes, with the id of that `include`.
