@@ -627,6 +627,13 @@ str		New use case	Neuer Anwendungsfall
 str		Choose an owner	Besitzer wählen
 str		{name} was removed. Choose another owner.	{name} wurde entfernt. Wählen Sie einen anderen Besitzer.
 str		The diagram was removed, so no use case was made.	Das Diagramm wurde entfernt, daher wurde kein Anwendungsfall angelegt.
+str		System boundary	Systemgrenze
+str		Choose a system	System wählen
+str		Select a class or component from Models.	Wählen Sie eine Klasse oder Komponente aus Modelle.
+str		Find a system	System suchen
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	Das Modell hat noch keine Klasse und keine Komponente. Wählen Sie Neue Klasse oder Neue Komponente im Menü von Systemgrenze.
+str		No class or component matches. Type another name or package.	Keine Klasse oder Komponente passt. Geben Sie einen anderen Namen oder ein anderes Paket ein.
+str		The diagram was removed, so no system was placed.	Das Diagramm wurde entfernt, daher wurde kein System platziert.
 str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…

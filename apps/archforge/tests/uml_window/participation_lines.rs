@@ -96,8 +96,8 @@ fn the_tool_and_its_menus_offer_the_association_alone() {
             h.state().widgets().iter().filter_map(|w| w.id.strip_prefix(prefix)).map(str::to_string).collect()
         };
         let bar = named(&h, "workspace.tools.");
-        assert_eq!(bar[..8], ["select", "pan", "note", "link", "actor", "use-case", "relationship", "relationship-kinds"], "{theme:?}");
-        assert!(rect_of(&h, TOOL).left() > rect_of(&h, "workspace.tools.use-case").right(), "{theme:?}: after Use case");
+        assert_eq!(bar[4..9], ["actor", "use-case", "system-boundary", "relationship", "relationship-kinds"], "{theme:?}");
+        assert!(rect_of(&h, TOOL).left() > rect_of(&h, "workspace.tools.system-boundary").right(), "{theme:?}: after System boundary");
         let sections = archforge_ui_egui::model_menu::sections(h.state());
         assert_eq!(sections[..2], [vec!["model.actor", "model.use-case"], vec!["model.relate.association"]], "{theme:?}");
         for way in 0..3 {

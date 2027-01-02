@@ -13,6 +13,7 @@ use crate::uml_classifier::Classifier;
 use crate::uml_figures::{self, Figure};
 use crate::uml_new_element::{self, ACTOR, USE_CASE};
 use crate::uml_relate::{self, On, relation_row};
+use crate::uml_system;
 use crate::uml_ui::{RELATIONSHIP_TOOL, UmlKind, UmlUi, home_name, new_package};
 use crate::ux::{Colour, Icon, Palette, icons};
 
@@ -45,6 +46,15 @@ impl DiagramKind for UmlUseCaseKind {
         &[
             KindTool { key: ACTOR, icon: &icons::ACTOR, hint: "Actor", use_: ToolUse::Place, chevron: None, also: &[], wide: false },
             KindTool { key: USE_CASE, icon: &icons::USE_CASE_DIAGRAM, hint: "Use case", use_: ToolUse::Place, chevron: None, also: &[], wide: false },
+            KindTool {
+                key: uml_system::TOOL,
+                icon: &icons::SYSTEM_BOUNDARY,
+                hint: "System boundary",
+                use_: ToolUse::Place,
+                chevron: None,
+                also: &[],
+                wide: false,
+            },
             RELATIONSHIP_TOOL,
         ]
     }
@@ -196,7 +206,10 @@ impl DiagramKind for UmlUseCaseKind {
     }
 
     fn place(&self, cx: &mut Ctx, tool: &'static str, d: Obj, x: f64, y: f64) {
-        uml_new_element::open(cx, tool, d, (x, y));
+        match tool {
+            uml_system::TOOL => uml_system::place(cx, d, (x, y)),
+            _ => uml_new_element::open(cx, tool, d, (x, y)),
+        }
     }
 
     fn line_start_problem(&self, _: &CtxRef, store: &Store, _: &'static str, element: Obj) -> Option<String> {

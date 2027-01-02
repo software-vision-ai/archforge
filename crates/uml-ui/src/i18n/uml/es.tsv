@@ -627,6 +627,13 @@ str		New use case	Nuevo caso de uso
 str		Choose an owner	Elija un propietario
 str		{name} was removed. Choose another owner.	{name} se eliminó. Elija otro propietario.
 str		The diagram was removed, so no use case was made.	El diagrama se eliminó, así que no se creó ningún caso de uso.
+str		System boundary	Límite del sistema
+str		Choose a system	Elija un sistema
+str		Select a class or component from Models.	Elija una clase o un componente de Modelos.
+str		Find a system	Buscar un sistema
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	El modelo aún no tiene ninguna clase ni ningún componente. Elija Nueva clase o Nuevo componente en el menú de Límite del sistema.
+str		No class or component matches. Type another name or package.	Ninguna clase ni ningún componente coincide. Escriba otro nombre u otro paquete.
+str		The diagram was removed, so no system was placed.	El diagrama se eliminó, así que no se colocó ningún sistema.
 str		Parent package	Paquete superior
 str		Default diagram of {package}: {diagram}	Diagrama predeterminado de {package}: {diagram}
 str		Choose…	Elegir…

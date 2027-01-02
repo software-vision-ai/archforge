@@ -437,6 +437,35 @@ pub fn edit_field_cx(
     }
 }
 
+#[allow(clippy::too_many_arguments, reason = "a field is drawn at its place with its words and what is typed into it")]
+pub fn filter_field_in(
+    registry: &mut widgets::Registry,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    field: Rect,
+    id: &str,
+    hint: &str,
+    text: &mut String,
+    limit: usize,
+) -> Response {
+    let paint = ui.painter().clone();
+    paint.rect_filled(field, 8.0, p.page);
+    paint.rect_stroke(field, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+    ux::icon_mid(&paint, pos2(field.left() + 17.0, field.center().y), &icons::SEARCH, p.text_secondary);
+    widgets::record_visible(ui, registry, id, "field", field);
+    let inner = field_inner(ui, field.with_min_x(field.left() + 22.0));
+    let edit = egui::TextEdit::singleline(text)
+        .id(widgets::egui_id(id))
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .font(types::SMALL.font())
+        .text_color(p.text.into())
+        .hint_text(egui::RichText::new(hint).color(p.text_secondary).font(types::SMALL.font()))
+        .char_limit(limit)
+        .desired_width(inner.width());
+    ui.put(inner, edit).accessible_name(hint)
+}
+
 pub fn field_inner(ui: &egui::Ui, field: Rect) -> Rect {
     let row = ui.fonts_mut(|f| f.row_height(&types::SMALL.font()));
     Rect::from_min_max(
@@ -777,11 +806,33 @@ pub struct Filtered<'a> {
     pub ids: &'a [String],
     pub icons: &'a [&'static ux::Icon],
     pub item_parts: &'a [Vec<String>],
+    pub item_telling: &'a [Vec<usize>],
     pub notes_kept: bool,
     pub refused: &'a [bool],
     pub current: Option<usize>,
     pub widest: f32,
     pub none: &'a str,
+    pub off: bool,
+}
+
+impl<'a> Filtered<'a> {
+    fn rows(&self) -> MenuRows<'a> {
+        MenuRows {
+            items: self.items,
+            notes: self.notes,
+            notes_at: if self.notes_kept { NotesAt::EndKept } else { NotesAt::Text },
+            icons: self.icons,
+            item_parts: self.item_parts,
+            item_telling: self.item_telling,
+            note_parts: self.note_parts,
+            keys: self.keys,
+            ids: self.ids,
+            refused: self.refused,
+            current: self.current,
+            off: self.off,
+            ..MenuRows::default()
+        }
+    }
 }
 
 pub fn menu_filtered_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>) -> Option<usize> {
@@ -812,20 +863,7 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
         .then(|| ux::galley_rows(ui.painter(), menu.none, types::SMALL, p.text_muted, Some((width - 28.0).max(0.0)), 4));
     let body = none.as_ref().map_or(menu.items.len() as f32 * MENU_ROW, |g| g.size().y + 12.0);
     let m = menu_rect(ui, anchor, vec2(width, head + 8.0 + body), head + 8.0 + none.as_ref().map_or(MENU_ROW, |_| body));
-    let rows = MenuRows {
-        items: menu.items,
-        notes: menu.notes,
-        notes_at: if menu.notes_kept { NotesAt::EndKept } else { NotesAt::Text },
-        icons: menu.icons,
-        item_parts: menu.item_parts,
-        note_parts: menu.note_parts,
-        keys: menu.keys,
-        ids: menu.ids,
-        refused: menu.refused,
-        current: menu.current,
-        unseen,
-        ..MenuRows::default()
-    };
+    let rows = MenuRows { unseen, ..menu.rows() };
     let picked = menu_layer(cx, ui, id, m, |cx, ui| {
         let paint = ui.painter().clone();
         menu_card(&paint, p, m);
@@ -848,6 +886,39 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
     (picked, m)
 }
 
+pub fn menu_list_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, menu: &Filtered<'_>) -> Option<usize> {
+    let window = ui.ctx().content_rect();
+    let picked = menu_body(cx, ui, p, &[window], r, id, MenuRows { unseen: true, in_list: true, ..menu.rows() });
+    if menu.items.is_empty() {
+        let within = r.shrink2(vec2(20.0, 0.0));
+        let none = ux::galley_rows(ui.painter(), menu.none, types::SMALL, p.text_secondary, Some(within.width()), 4);
+        widgets::announce(ui, cx.registry, &format!("{id}.none"), Rect::from_min_size(within.min, none.size()), menu.none);
+        ui.painter().galley(within.min, none, p.text_secondary.into());
+    }
+    picked
+}
+
+pub fn menu_list_height(rows: usize) -> f32 {
+    LIST_ROWS.whole(rows)
+}
+
+pub fn menu_list_changed(panels: &mut State, id: &str, height: f32, before: &[String], now: &[String]) {
+    let Some(was) = panels.menu_scroll.as_ref().filter(|(of, _)| of == id).map(|(_, offset)| *offset) else { return };
+    let place: std::collections::HashMap<&str, usize> = now.iter().enumerate().map(|(i, row)| (row.as_str(), i)).collect();
+    let still = |i: usize| before.get(i).and_then(|row| place.get(row.as_str())).copied();
+    let top = (LIST_ROWS.first(was)..before.len()).find_map(|i| Some(still(i)? as f32 - i as f32));
+    let mut offset = was + top.unwrap_or_default() * LIST_ROWS.step;
+    if let Some((_, reached)) = panels.menu_reached.as_ref().filter(|(of, _)| of == id) {
+        let seen = LIST_ROWS.into_sight(*reached, was, height) == was;
+        let now = still(*reached);
+        if let Some(row) = now.filter(|_| seen) {
+            offset = LIST_ROWS.into_sight(row, offset, height);
+        }
+        panels.menu_reached = now.map(|row| (id.to_string(), row));
+    }
+    panels.menu_scroll = Some((id.to_string(), offset));
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum NotesAt {
     #[default]
@@ -863,6 +934,7 @@ struct MenuRows<'a> {
     notes: &'a [String],
     notes_at: NotesAt,
     item_parts: &'a [Vec<String>],
+    item_telling: &'a [Vec<usize>],
     note_parts: &'a [Vec<String>],
     marks: &'a [Option<String>],
     keys: &'a [&'a str],
@@ -871,6 +943,38 @@ struct MenuRows<'a> {
     current: Option<usize>,
     off: bool,
     unseen: bool,
+    in_list: bool,
+}
+
+#[derive(Clone, Copy)]
+struct RowSizes {
+    step: f32,
+    tall: f32,
+    above: f32,
+    beside: f32,
+    icon: f32,
+    text: f32,
+}
+
+const MENU_ROWS: RowSizes = RowSizes { step: MENU_ROW, tall: MENU_ROW, above: 4.0, beside: 4.0, icon: 18.0, text: 10.0 + ROW_ICON };
+const LIST_ROWS: RowSizes = RowSizes { step: 36.0, tall: 32.0, above: 0.0, beside: 8.0, icon: 15.0, text: 28.0 };
+
+impl RowSizes {
+    fn whole(self, rows: usize) -> f32 {
+        2.0 * self.above + (rows as f32 * self.step - (self.step - self.tall)).max(0.0)
+    }
+
+    fn top(self, row: usize) -> f32 {
+        self.above + row as f32 * self.step
+    }
+
+    fn first(self, offset: f32) -> usize {
+        (offset / self.step).floor().max(0.0) as usize
+    }
+
+    fn into_sight(self, row: usize, offset: f32, height: f32) -> f32 {
+        menu_into_sight(offset, height, self.above, (self.top(row), self.top(row) + self.tall))
+    }
 }
 
 fn menu_frame(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, rows: MenuRows<'_>, wanted: f32) -> Option<usize> {
@@ -1068,9 +1172,11 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 }
 
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, ids, refused, current, off, unseen } = rows_of;
+    let MenuRows { items, icons, notes, notes_at, item_parts, item_telling, note_parts, marks, keys, ids, refused, current, off, unseen, in_list } =
+        rows_of;
     let paint = ui.painter();
-    let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
+    let sizes = if in_list { LIST_ROWS } else { MENU_ROWS };
+    let most = (sizes.whole(items.len()) - r.height()).max(0.0);
     let mut offset = menu_offset(cx.panels, ui, id, r);
     let key_of = |i: usize| match ids.get(i).map(String::as_str).or_else(|| keys.get(i).copied()) {
         Some(key) => Some((key, "")),
@@ -1090,8 +1196,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             reached = None;
         }
     }
-    let into_sight =
-        |row: usize, offset: f32| menu_into_sight(offset, r.height(), 4.0, (4.0 + row as f32 * MENU_ROW, 4.0 + (row + 1) as f32 * MENU_ROW));
+    let into_sight = |row: usize, offset: f32| sizes.into_sight(row, offset, r.height());
     if let Some(d) = &drawn
         && reached.is_some_and(|i| key_of(i) != Some(as_key(&d.row)))
     {
@@ -1115,9 +1220,13 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             reached.is_some() && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
         )
     });
-    if !items.is_empty() && (down || up) {
+    let pages = if in_list { pages_turned(ui) } else { 0 };
+    if !items.is_empty() && (down || up || pages != 0) {
+        let page = sizes.first(r.height() + sizes.step - sizes.tall).saturating_sub(1).max(1).cast_signed();
         let next = match reached {
+            None if in_list => sizes.first(offset + sizes.step - 1.0).min(items.len() - 1),
             None => 0,
+            Some(i) if pages != 0 => i.saturating_add_signed(pages * page).min(items.len() - 1),
             Some(i) if down => (i + 1).min(items.len() - 1),
             Some(i) => i.saturating_sub(1),
         };
@@ -1137,10 +1246,10 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     });
     let offset = offset.clamp(0.0, most);
     cx.panels.menu_scroll = Some((id.to_string(), offset));
-    let rows = r.shrink2(vec2(0.0, 4.0));
+    let rows = r.shrink2(vec2(0.0, sizes.above));
     let paint = paint.with_clip_rect(rows);
-    let first = ((offset / MENU_ROW).floor().max(0.0) as usize).min(items.len());
-    let in_sight = ((r.height() / MENU_ROW).ceil().max(0.0) as usize).saturating_add(1);
+    let first = sizes.first(offset).min(items.len());
+    let in_sight = ((r.height() / sizes.step).ceil().max(0.0) as usize).saturating_add(1);
     let (now, held, released) = ui.input(|i| (i.time, i.pointer.primary_down(), i.pointer.primary_released()));
     let kept = cx.panels.menu_unsure.take().filter(|(of, _, until)| of == id && (held || released || now < *until));
     let mut until = kept.as_ref().map_or(now, |(.., until)| *until);
@@ -1173,7 +1282,8 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     for (i, item) in items.iter().enumerate().skip(first).take(in_sight) {
         let key = key_of(i).unwrap_or((item.as_str(), ""));
         let nth = nths.get(i.saturating_sub(first)).copied().unwrap_or(0);
-        let row = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 4.0 + i as f32 * MENU_ROW - offset), vec2(r.width() - 8.0, MENU_ROW));
+        let row =
+            Rect::from_min_size(pos2(r.left() + sizes.beside, r.top() + sizes.top(i) - offset), vec2(r.width() - 2.0 * sizes.beside, sizes.tall));
         if rows.intersect(row).height() <= 0.0 {
             continue;
         }
@@ -1190,7 +1300,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             rows.drawn = Some(resp.id);
         }
         let ticked = current == Some(i);
-        if !off && (resp.hovered() || reached == Some(i)) {
+        if in_list && reached == Some(i) {
+            paint.rect_filled(row, 5.0, p.accent_tint);
+        } else if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);
         }
         if ticked {
@@ -1202,11 +1314,12 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let taken = mark.as_ref().map_or(0.0, |g| g.size().x + 12.0) + if ticked { TICK } else { 0.0 };
         let icon = icons.get(i);
         if let Some(icon) = icon {
-            ux::icon_mid(&paint, pos2(row.left() + 18.0, row.center().y), icon, p.text_secondary);
+            ux::icon_mid(&paint, pos2(row.left() + sizes.icon, row.center().y), icon, p.text_secondary);
         }
-        let text_at = row.left() + 10.0 + icon.map_or(0.0, |_| ROW_ICON);
+        let text_at = row.left() + icon.map_or(10.0, |_| sizes.text);
         let whole = (row.right() - 10.0 - taken - text_at).max(0.0);
-        let kept = note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, types::SMALL, p.text_muted, Some(whole / 2.0)));
+        let small = if in_list { types::CAPTION } else { types::SMALL };
+        let kept = note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, small, p.text_muted, Some(whole / 2.0)));
         let room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
         if let Some(g) = mark {
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
@@ -1215,16 +1328,20 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let mut folded = false;
         let shown = match item_parts.get(i).filter(|parts| !parts.is_empty()) {
             Some(parts) => {
-                let (shown, cut) = ux::cut_front(parts, PATH_SEP, |t| fits(t, room));
+                let (shown, cut) = match item_telling.get(i) {
+                    Some(telling) => ux::cut_around(parts, PATH_SEP, telling, |t| fits(t, room)),
+                    None => ux::cut_front(parts, PATH_SEP, |t| fits(t, room)),
+                };
                 folded |= cut;
                 shown
             }
             None => item.clone(),
         };
         let muted = off || refused.get(i).copied().unwrap_or_default();
-        let drawn = ux::text(&paint, pos2(text_at, row.top() + 7.5), &shown, types::SMALL, if muted { p.text_muted } else { p.text }, Some(room));
+        let text_top = row.top() + (sizes.tall - 15.0) / 2.0;
+        let drawn = ux::text(&paint, pos2(text_at, text_top), &shown, types::SMALL, if muted { p.text_muted } else { p.text }, Some(room));
         if let Some(g) = kept {
-            paint.galley(pos2(text_at + whole - g.size().x, row.top() + 7.5), g, p.text_muted.into());
+            paint.galley(pos2(text_at + whole - g.size().x, text_top), g, p.text_muted.into());
         } else if let Some(n) = note {
             let left = drawn.right() + 6.0;
             let rest = (text_at + room - left).max(0.0);
@@ -1238,7 +1355,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             };
             let width = ux::galley(&paint, &n, types::SMALL, p.text_muted, Some(rest)).size().x;
             let at = if notes_at == NotesAt::End { (text_at + room - width).max(left) } else { left };
-            ux::text(&paint, pos2(at, row.top() + 7.5), &n, types::SMALL, p.text_muted, Some(rest));
+            ux::text(&paint, pos2(at, text_top), &n, types::SMALL, p.text_muted, Some(rest));
         }
         let resp = if folded {
             let whole = match note {
@@ -1257,6 +1374,11 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         cx.panels.close_menu();
     }
     picked
+}
+
+fn pages_turned(ui: &egui::Ui) -> isize {
+    let turned = |key| ui.input_mut(|i| i.count_and_consume_key(egui::Modifiers::NONE, key)).cast_signed();
+    turned(egui::Key::PageDown) - turned(egui::Key::PageUp)
 }
 
 pub fn menu_row_id(id: &str, key: (&str, &str), nth: usize) -> egui::Id {

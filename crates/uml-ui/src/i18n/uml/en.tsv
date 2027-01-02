@@ -626,6 +626,13 @@ str		New use case	New use case
 str		Choose an owner	Choose an owner
 str		{name} was removed. Choose another owner.	{name} was removed. Choose another owner.
 str		The diagram was removed, so no use case was made.	The diagram was removed, so no use case was made.
+str		System boundary	System boundary
+str		Choose a system	Choose a system
+str		Select a class or component from Models.	Select a class or component from Models.
+str		Find a system	Find a system
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	The model has no class and no component yet. Choose New class or New component in the menu of System boundary.
+str		No class or component matches. Type another name or package.	No class or component matches. Type another name or package.
+str		The diagram was removed, so no system was placed.	The diagram was removed, so no system was placed.
 str		Parent package	Parent package
 str		Default diagram of {package}: {diagram}	Default diagram of {package}: {diagram}
 str		Choose…	Choose…

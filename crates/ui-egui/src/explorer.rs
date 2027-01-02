@@ -885,23 +885,8 @@ fn drag_ghost(shell: &Shell, ui: &egui::Ui, p: &Palette, rows: &[Row]) {
 }
 
 fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) {
-    let paint = ui.painter().clone();
-    paint.rect_filled(field, 8.0, p.page);
-    paint.rect_stroke(field, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    ux::icon_mid(&paint, pos2(field.left() + 17.0, field.center().y), &icons::SEARCH, p.text_secondary);
-    widgets::record_visible(ui, &mut shell.registry, FILTER, "field", field);
-    let inner = crate::panels::field_inner(ui, field.with_min_x(field.left() + 22.0));
-    let edit = egui::TextEdit::singleline(&mut shell.explorer.filter)
-        .id(widgets::egui_id(FILTER))
-        .frame(egui::Frame::NONE)
-        .margin(egui::Margin::ZERO)
-        .font(types::SMALL.font())
-        .text_color(p.text.into())
-        .hint_text(egui::RichText::new(tr("Filter models…")).color(p.text_secondary).font(types::SMALL.font()))
-        .char_limit(crate::notation_ui::longest_name(shell.notation_uis))
-        .desired_width(inner.width());
-    let resp = ui.put(inner, edit);
-    let _ = resp.clone().accessible_name(tr("Filter models…"));
+    let most = crate::notation_ui::longest_name(shell.notation_uis);
+    let resp = crate::panels::filter_field_in(&mut shell.registry, ui, p, field, FILTER, &tr("Filter models…"), &mut shell.explorer.filter, most);
     if resp.is_pointer_button_down_on() || resp.clicked() {
         shell.explorer.focused = true;
     } else if resp.changed() {

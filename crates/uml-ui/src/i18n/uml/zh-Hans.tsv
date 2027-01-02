@@ -627,6 +627,13 @@ str		New use case	新建用例
 str		Choose an owner	选择一个所有者
 str		{name} was removed. Choose another owner.	{name} 已被移除。请选择另一个所有者。
 str		The diagram was removed, so no use case was made.	该图已被移除，因此未创建用例。
+str		System boundary	系统边界
+str		Choose a system	选择一个系统
+str		Select a class or component from Models.	从“模型”中选择一个类或组件。
+str		Find a system	查找系统
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	模型中还没有类或组件。请在“系统边界”的菜单中选择“新建类”或“新建组件”。
+str		No class or component matches. Type another name or package.	没有匹配的类或组件。请输入其他名称或包。
+str		The diagram was removed, so no system was placed.	该图已被移除，因此未放置系统。
 str		Parent package	上级包
 str		Default diagram of {package}: {diagram}	{package}的默认图：{diagram}
 str		Choose…	选择…

@@ -123,6 +123,7 @@ pub struct UmlState {
     pub supplier: Option<crate::uml_supplier::Pending>,
     pub convert: Option<crate::uml_convert::Review>,
     pub new_element: Option<crate::uml_new_element::NewElement>,
+    pub choosing: Option<crate::uml_choose::Choosing>,
     pub move_use_case: Option<crate::uml_move_use_case::MoveUseCase>,
     pub keyboard_back: Option<egui::Id>,
     pub goal_owners: Option<crate::uml_use_cases::Owners>,
@@ -275,6 +276,7 @@ impl NotationState for UmlState {
             self.supplier.is_some(),
             self.convert.is_some(),
             self.new_element.is_some(),
+            self.choosing.is_some(),
             self.move_use_case.is_some(),
         ]
         .into_iter()
@@ -283,7 +285,7 @@ impl NotationState for UmlState {
     }
 
     fn dialog_open(&self) -> bool {
-        self.convert.is_some() || self.new_element.is_some() || self.move_use_case.is_some()
+        self.convert.is_some() || self.new_element.is_some() || self.choosing.is_some() || self.move_use_case.is_some()
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
@@ -308,6 +310,9 @@ impl NotationState for UmlState {
         if let Some(form) = &mut self.new_element {
             form.set_aside();
         }
+        if let Some(open) = &mut self.choosing {
+            open.set_aside();
+        }
         self.effective.park();
     }
 
@@ -319,6 +324,7 @@ impl NotationState for UmlState {
         *self = UmlState {
             picker,
             new_element: was.new_element,
+            choosing: was.choosing,
             relation: was.relation,
             use_case_relation: was.use_case_relation,
             classifier: was.classifier,

@@ -536,7 +536,11 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         let (offered, own) = (tools(&h), uml_tools());
         let both = ["relationship", "relationship-kinds"];
         assert_eq!(offered.iter().filter(|t| own.contains(t)).collect::<Vec<_>>(), [both[0]], "{theme:?}: {offered:?}");
-        assert_eq!(offered, [&["select", "pan", "note", "link", "actor", "use-case"][..], &both, &["grid", "arrange"]].concat(), "{theme:?}");
+        assert_eq!(
+            offered,
+            [&["select", "pan", "note", "link", "actor", "use-case", "system-boundary"][..], &both, &["grid", "arrange"]].concat(),
+            "{theme:?}"
+        );
         assert_eq!(
             archforge_ui_egui::model_menu::sections(h.state()),
             [vec!["model.actor", "model.use-case"], vec!["model.relate.association"], vec!["model.note", "model.link"]],

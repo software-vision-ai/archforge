@@ -377,6 +377,27 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
 }
 
 #[test]
+fn the_systems_of_a_use_case_diagram_are_all_it_may_show_as_boundaries_in_the_order_of_models() {
+    let mut s = over(prepared());
+    let root = run(&mut s, "uml.model.root", json!({}));
+    let shelf = run(&mut s, "uml.class.add", json!({ "package": root, "name": "Shelf" }));
+    run(&mut s, "uml.template-parameter.add", json!({ "classifier": shelf, "name": "T" }));
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "Shop" }));
+    run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Kept", "extends": ["Class"] }));
+    let [goals, parts] = [USE_CASE_DIAGRAM, STRUCTURE_DIAGRAM].map(|kind| diagram(&mut s, kind, &root, kind));
+    let (st, d) = (s.doc(), at(&s, &goals));
+    let systems = contexts::systems(st, d);
+    let named = |all: &[Obj]| all.iter().map(|o| archforge_core::name_of(st, *o)).collect::<Vec<String>>();
+    assert_eq!(named(&systems), ["Class", "Drawer", "Component", "Slot", "Shelf"]);
+    let boundary = |o: &Obj| u::figures::is_boundary(st, *o, d) && UmlNotation.may_show(st, d, *o);
+    let shown: BTreeSet<Obj> = st.alive().filter(boundary).collect();
+    let classes = st.alive().filter(|o| st.class_of(*o).is_ok_and(|c| c == u::CLASS)).count();
+    assert!(classes > shown.len(), "the metaclass and the class of the template parameter are no systems");
+    assert_eq!(systems.into_iter().collect::<BTreeSet<Obj>>(), shown);
+    assert!(contexts::systems(st, at(&s, &parts)).is_empty(), "a structure diagram has no boundary");
+}
+
+#[test]
 fn a_use_case_diagram_shows_only_actors_use_cases_boundaries_notes_and_their_lines() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));

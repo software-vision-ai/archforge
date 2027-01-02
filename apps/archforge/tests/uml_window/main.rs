@@ -22,6 +22,7 @@ mod boundary_figures;
 mod boundary_lines;
 mod canvas;
 mod chat;
+mod choose_system;
 mod components;
 mod context_removed;
 mod diagrams_list;

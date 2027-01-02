@@ -1564,6 +1564,7 @@ workspace-new-diagram-use-case	button	workspace.tools.note
 workspace-new-diagram-use-case	button	workspace.tools.link
 workspace-new-diagram-use-case	button	workspace.tools.actor
 workspace-new-diagram-use-case	button	workspace.tools.use-case
+workspace-new-diagram-use-case	button	workspace.tools.system-boundary
 workspace-new-diagram-use-case	button	workspace.tools.relationship
 workspace-new-diagram-use-case	button	workspace.tools.relationship-kinds
 workspace-new-diagram-use-case	toggle	workspace.tools.grid
@@ -1624,6 +1625,7 @@ workspace-new-diagram-use-case-details	button	workspace.tools.note
 workspace-new-diagram-use-case-details	button	workspace.tools.link
 workspace-new-diagram-use-case-details	button	workspace.tools.actor
 workspace-new-diagram-use-case-details	button	workspace.tools.use-case
+workspace-new-diagram-use-case-details	button	workspace.tools.system-boundary
 workspace-new-diagram-use-case-details	button	workspace.tools.relationship
 workspace-new-diagram-use-case-details	button	workspace.tools.relationship-kinds
 workspace-new-diagram-use-case-details	toggle	workspace.tools.grid
@@ -1686,6 +1688,7 @@ workspace-new-diagram-context	button	workspace.tools.note
 workspace-new-diagram-context	button	workspace.tools.link
 workspace-new-diagram-context	button	workspace.tools.actor
 workspace-new-diagram-context	button	workspace.tools.use-case
+workspace-new-diagram-context	button	workspace.tools.system-boundary
 workspace-new-diagram-context	button	workspace.tools.relationship
 workspace-new-diagram-context	button	workspace.tools.relationship-kinds
 workspace-new-diagram-context	toggle	workspace.tools.grid
@@ -1770,6 +1773,7 @@ workspace-new-diagram-context-removed	button	workspace.tools.note
 workspace-new-diagram-context-removed	button	workspace.tools.link
 workspace-new-diagram-context-removed	button	workspace.tools.actor
 workspace-new-diagram-context-removed	button	workspace.tools.use-case
+workspace-new-diagram-context-removed	button	workspace.tools.system-boundary
 workspace-new-diagram-context-removed	button	workspace.tools.relationship
 workspace-new-diagram-context-removed	button	workspace.tools.relationship-kinds
 workspace-new-diagram-context-removed	toggle	workspace.tools.grid
@@ -1831,6 +1835,7 @@ workspace-delete-context	button	workspace.tools.note
 workspace-delete-context	button	workspace.tools.link
 workspace-delete-context	button	workspace.tools.actor
 workspace-delete-context	button	workspace.tools.use-case
+workspace-delete-context	button	workspace.tools.system-boundary
 workspace-delete-context	button	workspace.tools.relationship
 workspace-delete-context	button	workspace.tools.relationship-kinds
 workspace-delete-context	toggle	workspace.tools.grid
@@ -1898,6 +1903,7 @@ workspace-use-case-diagram	button	workspace.tools.note
 workspace-use-case-diagram	button	workspace.tools.link
 workspace-use-case-diagram	button	workspace.tools.actor
 workspace-use-case-diagram	button	workspace.tools.use-case
+workspace-use-case-diagram	button	workspace.tools.system-boundary
 workspace-use-case-diagram	button	workspace.tools.relationship
 workspace-use-case-diagram	button	workspace.tools.relationship-kinds
 workspace-use-case-diagram	toggle	workspace.tools.grid
@@ -1954,6 +1960,7 @@ workspace-actor-properties	button	workspace.tools.note
 workspace-actor-properties	button	workspace.tools.link
 workspace-actor-properties	button	workspace.tools.actor
 workspace-actor-properties	button	workspace.tools.use-case
+workspace-actor-properties	button	workspace.tools.system-boundary
 workspace-actor-properties	button	workspace.tools.relationship
 workspace-actor-properties	button	workspace.tools.relationship-kinds
 workspace-actor-properties	toggle	workspace.tools.grid
@@ -2025,6 +2032,7 @@ workspace-actor-figures	button	workspace.tools.note
 workspace-actor-figures	button	workspace.tools.link
 workspace-actor-figures	button	workspace.tools.actor
 workspace-actor-figures	button	workspace.tools.use-case
+workspace-actor-figures	button	workspace.tools.system-boundary
 workspace-actor-figures	button	workspace.tools.relationship
 workspace-actor-figures	button	workspace.tools.relationship-kinds
 workspace-actor-figures	toggle	workspace.tools.grid
@@ -2079,6 +2087,7 @@ workspace-new-actor	button	workspace.tools.note
 workspace-new-actor	button	workspace.tools.link
 workspace-new-actor	button	workspace.tools.actor
 workspace-new-actor	button	workspace.tools.use-case
+workspace-new-actor	button	workspace.tools.system-boundary
 workspace-new-actor	button	workspace.tools.relationship
 workspace-new-actor	button	workspace.tools.relationship-kinds
 workspace-new-actor	toggle	workspace.tools.grid
@@ -2137,6 +2146,7 @@ workspace-new-actor-name-taken	button	workspace.tools.note
 workspace-new-actor-name-taken	button	workspace.tools.link
 workspace-new-actor-name-taken	button	workspace.tools.actor
 workspace-new-actor-name-taken	button	workspace.tools.use-case
+workspace-new-actor-name-taken	button	workspace.tools.system-boundary
 workspace-new-actor-name-taken	button	workspace.tools.relationship
 workspace-new-actor-name-taken	button	workspace.tools.relationship-kinds
 workspace-new-actor-name-taken	toggle	workspace.tools.grid
@@ -2202,6 +2212,7 @@ workspace-new-use-case	button	workspace.tools.note
 workspace-new-use-case	button	workspace.tools.link
 workspace-new-use-case	button	workspace.tools.actor
 workspace-new-use-case	button	workspace.tools.use-case
+workspace-new-use-case	button	workspace.tools.system-boundary
 workspace-new-use-case	button	workspace.tools.relationship
 workspace-new-use-case	button	workspace.tools.relationship-kinds
 workspace-new-use-case	toggle	workspace.tools.grid
@@ -2266,6 +2277,7 @@ workspace-new-use-case-owners	button	workspace.tools.note
 workspace-new-use-case-owners	button	workspace.tools.link
 workspace-new-use-case-owners	button	workspace.tools.actor
 workspace-new-use-case-owners	button	workspace.tools.use-case
+workspace-new-use-case-owners	button	workspace.tools.system-boundary
 workspace-new-use-case-owners	button	workspace.tools.relationship
 workspace-new-use-case-owners	button	workspace.tools.relationship-kinds
 workspace-new-use-case-owners	toggle	workspace.tools.grid
@@ -2337,6 +2349,7 @@ workspace-actors	button	workspace.tools.note
 workspace-actors	button	workspace.tools.link
 workspace-actors	button	workspace.tools.actor
 workspace-actors	button	workspace.tools.use-case
+workspace-actors	button	workspace.tools.system-boundary
 workspace-actors	button	workspace.tools.relationship
 workspace-actors	button	workspace.tools.relationship-kinds
 workspace-actors	toggle	workspace.tools.grid
@@ -2398,6 +2411,7 @@ workspace-component-properties	button	workspace.tools.note
 workspace-component-properties	button	workspace.tools.link
 workspace-component-properties	button	workspace.tools.actor
 workspace-component-properties	button	workspace.tools.use-case
+workspace-component-properties	button	workspace.tools.system-boundary
 workspace-component-properties	button	workspace.tools.relationship
 workspace-component-properties	button	workspace.tools.relationship-kinds
 workspace-component-properties	toggle	workspace.tools.grid
@@ -2462,6 +2476,7 @@ workspace-use-cases	button	workspace.tools.note
 workspace-use-cases	button	workspace.tools.link
 workspace-use-cases	button	workspace.tools.actor
 workspace-use-cases	button	workspace.tools.use-case
+workspace-use-cases	button	workspace.tools.system-boundary
 workspace-use-cases	button	workspace.tools.relationship
 workspace-use-cases	button	workspace.tools.relationship-kinds
 workspace-use-cases	toggle	workspace.tools.grid
@@ -2533,6 +2548,7 @@ workspace-use-case-new-inside	button	workspace.tools.note
 workspace-use-case-new-inside	button	workspace.tools.link
 workspace-use-case-new-inside	button	workspace.tools.actor
 workspace-use-case-new-inside	button	workspace.tools.use-case
+workspace-use-case-new-inside	button	workspace.tools.system-boundary
 workspace-use-case-new-inside	button	workspace.tools.relationship
 workspace-use-case-new-inside	button	workspace.tools.relationship-kinds
 workspace-use-case-new-inside	toggle	workspace.tools.grid
@@ -2609,6 +2625,7 @@ workspace-use-case-figures	button	workspace.tools.note
 workspace-use-case-figures	button	workspace.tools.link
 workspace-use-case-figures	button	workspace.tools.actor
 workspace-use-case-figures	button	workspace.tools.use-case
+workspace-use-case-figures	button	workspace.tools.system-boundary
 workspace-use-case-figures	button	workspace.tools.relationship
 workspace-use-case-figures	button	workspace.tools.relationship-kinds
 workspace-use-case-figures	toggle	workspace.tools.grid
@@ -2681,6 +2698,7 @@ workspace-system-boundaries	button	workspace.tools.note
 workspace-system-boundaries	button	workspace.tools.link
 workspace-system-boundaries	button	workspace.tools.actor
 workspace-system-boundaries	button	workspace.tools.use-case
+workspace-system-boundaries	button	workspace.tools.system-boundary
 workspace-system-boundaries	button	workspace.tools.relationship
 workspace-system-boundaries	button	workspace.tools.relationship-kinds
 workspace-system-boundaries	toggle	workspace.tools.grid
@@ -2756,6 +2774,7 @@ workspace-use-case-owners	button	workspace.tools.note
 workspace-use-case-owners	button	workspace.tools.link
 workspace-use-case-owners	button	workspace.tools.actor
 workspace-use-case-owners	button	workspace.tools.use-case
+workspace-use-case-owners	button	workspace.tools.system-boundary
 workspace-use-case-owners	button	workspace.tools.relationship
 workspace-use-case-owners	button	workspace.tools.relationship-kinds
 workspace-use-case-owners	toggle	workspace.tools.grid
@@ -2843,6 +2862,7 @@ workspace-move-use-case	button	workspace.tools.note
 workspace-move-use-case	button	workspace.tools.link
 workspace-move-use-case	button	workspace.tools.actor
 workspace-move-use-case	button	workspace.tools.use-case
+workspace-move-use-case	button	workspace.tools.system-boundary
 workspace-move-use-case	button	workspace.tools.relationship
 workspace-move-use-case	button	workspace.tools.relationship-kinds
 workspace-move-use-case	toggle	workspace.tools.grid
@@ -2921,6 +2941,7 @@ workspace-cannot-move-use-case	button	workspace.tools.note
 workspace-cannot-move-use-case	button	workspace.tools.link
 workspace-cannot-move-use-case	button	workspace.tools.actor
 workspace-cannot-move-use-case	button	workspace.tools.use-case
+workspace-cannot-move-use-case	button	workspace.tools.system-boundary
 workspace-cannot-move-use-case	button	workspace.tools.relationship
 workspace-cannot-move-use-case	button	workspace.tools.relationship-kinds
 workspace-cannot-move-use-case	toggle	workspace.tools.grid
@@ -3005,6 +3026,7 @@ workspace-use-case-lines	button	workspace.tools.note
 workspace-use-case-lines	button	workspace.tools.link
 workspace-use-case-lines	button	workspace.tools.actor
 workspace-use-case-lines	button	workspace.tools.use-case
+workspace-use-case-lines	button	workspace.tools.system-boundary
 workspace-use-case-lines	button	workspace.tools.relationship
 workspace-use-case-lines	button	workspace.tools.relationship-kinds
 workspace-use-case-lines	toggle	workspace.tools.grid
@@ -3086,6 +3108,7 @@ workspace-use-case-line-dragged	button	workspace.tools.note
 workspace-use-case-line-dragged	button	workspace.tools.link
 workspace-use-case-line-dragged	button	workspace.tools.actor
 workspace-use-case-line-dragged	button	workspace.tools.use-case
+workspace-use-case-line-dragged	button	workspace.tools.system-boundary
 workspace-use-case-line-dragged	button	workspace.tools.relationship
 workspace-use-case-line-dragged	button	workspace.tools.relationship-kinds
 workspace-use-case-line-dragged	toggle	workspace.tools.grid
@@ -3146,6 +3169,7 @@ workspace-use-case-association	button	workspace.tools.note
 workspace-use-case-association	button	workspace.tools.link
 workspace-use-case-association	button	workspace.tools.actor
 workspace-use-case-association	button	workspace.tools.use-case
+workspace-use-case-association	button	workspace.tools.system-boundary
 workspace-use-case-association	button	workspace.tools.relationship
 workspace-use-case-association	button	workspace.tools.relationship-kinds
 workspace-use-case-association	toggle	workspace.tools.grid
@@ -3213,6 +3237,7 @@ workspace-use-case-actors	button	workspace.tools.note
 workspace-use-case-actors	button	workspace.tools.link
 workspace-use-case-actors	button	workspace.tools.actor
 workspace-use-case-actors	button	workspace.tools.use-case
+workspace-use-case-actors	button	workspace.tools.system-boundary
 workspace-use-case-actors	button	workspace.tools.relationship
 workspace-use-case-actors	button	workspace.tools.relationship-kinds
 workspace-use-case-actors	toggle	workspace.tools.grid
