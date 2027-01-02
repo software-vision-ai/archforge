@@ -19,6 +19,7 @@ mod actors;
 mod actors_at_random;
 mod beside_an_agent;
 mod boundary_figures;
+mod boundary_includes;
 mod boundary_lines;
 mod canvas;
 mod chat;
