@@ -296,6 +296,25 @@ fn in_a_boundary_the_other_systems_and_no_subject_stand_last_and_are_not_taken()
 }
 
 #[test]
+fn a_reason_is_whole_beside_a_path_shorter_than_it() {
+    for lang in archforge_ui_egui::i18n::LANGUAGES {
+        let Systems { mut h, kiosk, .. } = systems(ThemeKind::Light);
+        with_japanese_and_chinese(&mut h);
+        let root = doc(&h).uuid(archforge_uml::commands::root_package(doc(&h)).unwrap()).unwrap().to_string();
+        agent(&mut h, "uml.package.rename", json!({ "package": root, "name": "M" }));
+        h.state_mut().state.language = lang.code.into();
+        h.run();
+        let spot = within(&h, &kiosk, 0.5, 0.5);
+        let before = cut_short(&h);
+        form_at(&mut h, spot);
+        press(&mut h, SUBJECT);
+        let cut: Vec<String> = cut_short(&h).into_iter().filter(|t| !before.contains(t)).collect();
+        assert_eq!((offered(&h).len(), cut), (7, Vec::new()), "{}", lang.code);
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+#[test]
 fn the_keys_reach_every_stop_of_the_form_and_escape_and_cancel_make_nothing() {
     in_both_appearances(|theme| {
         for way in ["Escape", "Cancel"] {

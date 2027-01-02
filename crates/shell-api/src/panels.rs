@@ -1363,11 +1363,6 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let text_at = row.left() + icon.map_or(10.0, |_| sizes.text);
         let whole = (row.right() - 10.0 - taken - text_at).max(0.0);
         let small = if list.is_some() { types::CAPTION } else { types::SMALL };
-        let kept = note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, small, p.text_muted, Some(whole / 2.0)));
-        let mut room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
-        if let Some(g) = mark {
-            paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
-        }
         let width = |t: &str| {
             let known = measured.borrow().get(t).copied();
             known.unwrap_or_else(|| {
@@ -1376,6 +1371,13 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
                 wide
             })
         };
+        let beside_text = || if list.is_some() { 0.0 } else { whole - 12.0 - width(&item) };
+        let kept =
+            note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, small, p.text_muted, Some(beside_text().max(whole / 2.0))));
+        let mut room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
+        if let Some(g) = mark {
+            paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
+        }
         let fits = |t: &str, room: f32| width(t) <= room;
         let mut folded = false;
         let text_top = row.top() + (sizes.tall - 15.0) / 2.0;
