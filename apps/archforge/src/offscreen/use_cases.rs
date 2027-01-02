@@ -110,8 +110,7 @@ fn lines(shell: &mut Shell, services: &str, member: &Value, [lend, check]: [&Val
     Ok(lent)
 }
 
-fn drag_line(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
-    versions::click(h, "workspace.tools.relationship")?;
+pub(super) fn drag_between(h: &mut egui_kittest::Harness<'static, Shell>, [from, to]: [&str; 2]) -> Result<egui::Pos2, String> {
     let middle = |name: &str| {
         let shell = h.state();
         let store = shell.session.as_ref().ok_or("no project is open")?.doc();
@@ -121,13 +120,13 @@ fn drag_line(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String
         let at = shell.widgets().iter().find(|w| w.id == id).ok_or("the figure on the canvas")?.rect;
         Ok::<_, String>(egui::pos2((at[0] + at[2]) / 2.0, (at[1] + at[3]) / 2.0))
     };
-    let (from, to) = (middle("Member")?, middle("Check a book out")?);
+    let (from, to) = (middle(from)?, middle(to)?);
     h.event(Event::PointerMoved(from));
     h.event(Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
     h.run();
     h.event(Event::PointerMoved(to));
     h.run();
-    Ok(())
+    Ok(to)
 }
 
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
@@ -144,7 +143,8 @@ pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Scree
         h.run();
     }
     if screen == Screen::WorkspaceUseCaseLineDragged {
-        return drag_line(h);
+        versions::click(h, "workspace.tools.relationship")?;
+        return drag_between(h, ["Member", "Check a book out"]).map(|_| ());
     }
     if screen != Screen::WorkspaceUseCaseNewInside {
         return Ok(());

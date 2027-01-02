@@ -86,7 +86,7 @@ pub(super) fn arm(h: &mut Window) {
 }
 
 #[test]
-fn the_tool_and_its_menus_offer_the_association_alone() {
+fn the_tool_and_its_menus_offer_the_association_and_the_include() {
     use uml_relate::Relate;
     in_both_appearances(|theme| {
         let Lending { mut h, made, nodes, d } = lending(theme, SIZE);
@@ -99,14 +99,18 @@ fn the_tool_and_its_menus_offer_the_association_alone() {
         assert_eq!(bar[..8], ["select", "pan", "note", "link", "actor", "use-case", "relationship", "relationship-kinds"], "{theme:?}");
         assert!(rect_of(&h, TOOL).left() > rect_of(&h, "workspace.tools.use-case").right(), "{theme:?}: after Use case");
         let sections = archforge_ui_egui::model_menu::sections(h.state());
-        assert_eq!(sections[..2], [vec!["model.actor", "model.use-case"], vec!["model.relate.association"]], "{theme:?}");
+        assert_eq!(sections[..2], [vec!["model.actor", "model.use-case"], vec!["model.relate.association", "model.relate.include"]], "{theme:?}");
         for way in 0..3 {
             armed_by(&mut h, way);
             assert_eq!((h.state().canvas.tool, h.state().canvas.popover), (Tool::Connect("relationship"), None), "{theme:?} {way}");
         }
         press(&mut h, KINDS);
-        assert_eq!(named(&h, "workspace.relate."), ["association"], "{theme:?}");
-        assert!(rect_of(&h, "workspace.canvas").contains_rect(rect_of(&h, "workspace.relate.association")), "{theme:?}");
+        assert_eq!(named(&h, "workspace.relate."), ["association", "include"], "{theme:?}");
+        let rows = ["association", "include"].map(|kind| rect_of(&h, &format!("workspace.relate.{kind}")));
+        assert!(
+            rows.iter().all(|row| rect_of(&h, "workspace.canvas").contains_rect(*row)) && rows[0].bottom() <= rows[1].top(),
+            "{theme:?}: {rows:?}"
+        );
         assert_eq!(unnamed(&h), Vec::<String>::new(), "{theme:?}");
         tap(&mut h, Key::Escape);
         assert!(named(&h, "workspace.relate.").is_empty(), "{theme:?}");
@@ -133,22 +137,24 @@ fn the_tool_and_its_menus_offer_the_association_alone() {
 #[test]
 fn the_tool_is_taken_by_keys_alone() {
     let Lending { mut h, .. } = lending(ThemeKind::Light, SIZE);
-    for (from, rows) in [(TOOL, 0), (KINDS, 1)] {
+    use uml_relate::Relate;
+    let kinds = [(None, Relate::Association), (Some("include"), Relate::Include), (Some("association"), Relate::Association)];
+    for (row, kind) in kinds {
         h.state_mut().canvas.tool = Tool::Select;
-        h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(from)));
+        h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(if row.is_some() { KINDS } else { TOOL })));
         h.run();
         tap(&mut h, Key::Enter);
-        if rows == 1 {
-            assert!(ids(&h).contains(&"workspace.relate.association".to_string()));
-            let row = archforge_ui_egui::widgets::egui_id("workspace.relate.association");
+        if let Some(row) = row {
+            let row = archforge_ui_egui::widgets::egui_id(&format!("workspace.relate.{row}"));
             let reached = (0..80).any(|_| {
                 tap(&mut h, Key::Tab);
                 h.ctx.memory(|m| m.has_focus(row))
             });
-            assert!(reached, "the row is reached by Tab");
+            assert!(reached, "the row of {kind:?} is reached by Tab");
             tap(&mut h, Key::Enter);
         }
-        assert_eq!(h.state().canvas.tool, Tool::Connect("relationship"), "{from}");
+        assert_eq!(h.state().canvas.tool, Tool::Connect("relationship"), "{kind:?}");
+        assert_eq!(uml_of(h.state()).use_case_relation, kind);
     }
 }
 
@@ -1179,7 +1185,7 @@ fn lines_are_kept_arranged_and_shown_in_an_older_version() {
 
 #[test]
 fn a_comparison_draws_the_lines_of_both_sides() {
-    in_both_appearances(|theme| {
+    for (theme, include) in [(ThemeKind::Light, false), (ThemeKind::Light, true), (ThemeKind::Dark, false), (ThemeKind::Dark, true)] {
         let (mut h, host) = versions_panel(theme);
         let library = run(&mut h, "uml.package.add", json!({ "name": "Library" }));
         let member = added(&mut h, &library, "Member");
@@ -1196,7 +1202,14 @@ fn a_comparison_draws_the_lines_of_both_sides() {
         let rows = rows_now(&h);
         answer_read(&mut h, &host, Ok(rows));
         compared(&mut h);
-        let (_, edge) = associated(&mut h, &d, (&member, &renew), [&actor, &goals[1]]);
+        let edge = if include {
+            let line = run(&mut h, "uml.include.add", json!({ "including": lend, "included": renew }));
+            let ends = json!({ "diagram": d, "element": line, "source": goals[0], "target": goals[1] });
+            text(&agent(&mut h, "diagram.connect", ends)["id"])
+        } else {
+            associated(&mut h, &d, (&member, &renew), [&actor, &goals[1]]).1
+        };
+        h.run();
         compared(&mut h);
         let changes = archforge_ui_egui::testing::changes(h.state());
         let row = changes.iter().find(|c| c.id.to_string() == edge).unwrap_or_else(|| panic!("{theme:?}: {changes:?}"));
@@ -1209,10 +1222,13 @@ fn a_comparison_draws_the_lines_of_both_sides() {
         }
         h.run_steps(2);
         let sides = ["before", "after"].map(|side| format!("workspace.change-view.{side}.edge."));
-        let shown = sides.each_ref().map(|side| ids(&h).into_iter().filter(|i| i.starts_with(side)).count());
+        let line = |id: &str, side: &str| id.strip_prefix(side).is_some_and(|rest| !rest.contains('.'));
+        let shown = sides.each_ref().map(|side| ids(&h).iter().filter(|i| line(i, side)).count());
         assert_eq!(shown, [1, 2], "{theme:?}: the line there was, and the new one beside it");
         assert!(has_id(&h, &format!("workspace.change-view.after.mark.{edge}")), "{theme:?}: marked as new");
-    });
+        let words = painted(&h).iter().filter(|t| *t == super::include_lines::WORD).count();
+        assert_eq!(words, usize::from(include), "{theme:?}: an include has its word");
+    }
 }
 
 fn two_thousand(goals: bool) -> (Window, String) {

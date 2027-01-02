@@ -17,7 +17,7 @@ rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml
 type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `components::{specs, components}`: `uml.component.{add, rename, move, list}` (AR-974), see *Components*; `use_cases::{specs, all, owned, classifier_owner, subjects, offered, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
 possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
-`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; `inclusions::{specs, problem, ends, included, including, Choice, Kept, Problem, Way}`: `uml.include.add` (AR-978), see *Inclusions*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; `inclusions::{specs, problem, ends, included, including, Choice, InclusionRule, Kept, Problem, Way}`: `uml.include.add` (AR-978), see *Inclusions*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing

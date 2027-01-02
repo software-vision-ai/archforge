@@ -63,9 +63,12 @@ holds the ends picked and sends only those, brought into view after each pick, a
 button that removes it; and `uml_participation::section`, the one section Associations of an actor's and a use case's
 Properties; its Relationship tool, which is the structure
 diagram's in `uml_relate` with what a diagram offers, and the kind chosen on it, said once in `uml_relate::On`: here
-Association, drawn between an actor and a use case. One `Landing` says what letting a line or a moved end go would
-do there, so the preview, the words while dragging and the release agree: associate the two, draw or select the line
-of the association they have, or nothing and why, AR-977) and the UML structure diagram's kind
+Association, drawn between an actor and a use case, and Include, from a use case to the one it includes (AR-978).
+`uml_use_case_lines` holds how each is drawn: one `Landing` says what letting a line or a moved end go would do, so the
+preview, the words while dragging and the release agree: make it, draw or select the line of the one that is there,
+move the end, nothing and why, or for an include that would close a circle the dialog of `uml_include_cycle`, which names
+the use cases on the way. The rule on includes is asked once for the use case that a drag starts at and kept until the
+model changes, so that a frame over a thousand use cases walks none of them again, AR-977) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of

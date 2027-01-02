@@ -152,7 +152,7 @@ fn the_relationship_tools_menu_has_link_where_the_bar_has_no_link_button() {
         assert_eq!(called_link(&h), 0, "{theme:?}");
         press(&mut h, "workspace.tools.relationship-kinds");
         let rows: Vec<String> = h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.relate.")).map(str::to_string).collect();
-        assert_eq!((rows.len(), rows.last().map(String::as_str)), (uml_relate::Relate::ALL.len() + 1, Some("object-link")), "{theme:?}");
+        assert_eq!((rows.len(), rows.last().map(String::as_str)), (uml_relate::Relate::ON_STRUCTURE.len() + 1, Some("object-link")), "{theme:?}");
         let (canvas, last) = (rect_of(&h, "workspace.canvas"), rect_of(&h, "workspace.relate.object-link"));
         assert!(canvas.contains_rect(last), "{theme:?}: {last:?} on {canvas:?}");
         press(&mut h, "workspace.relate.object-link");

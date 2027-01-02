@@ -9,8 +9,8 @@ A model covers more than one aspect of a system. Class modelling is where Archfo
 development started, and a system's databases are one more aspect, kept in the same model. Archforge
 draws both today, and what is planned is listed below. A package, a use case, a class, an association
 class, an interface or a component can have UML use case diagrams too, which show actors, use cases, the
-associations between them and notes. An association says which actor takes part in which use case.
-System boundaries are not drawn yet, and neither are the includes between use cases that an agent makes.
+associations and includes between them and notes. An association says which actor takes part in which use
+case, and an include which use case always does what another does. System boundaries are not drawn yet.
 
 ## What it does today
 

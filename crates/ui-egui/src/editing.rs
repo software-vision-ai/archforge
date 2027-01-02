@@ -318,11 +318,11 @@ fn decide(
             let Some(pos) = pos else { return Action::Nothing };
             if resp.drag_started_by(egui::PointerButton::Primary) && shell.canvas.gesture.is_none() {
                 let from = origin.filter(|o| o.is_finite()).unwrap_or(pos);
-                let Some((n, element)) = hit_node(from).and_then(|n| Some((n, part_of_node(kind, store, n)?))) else { return Action::Nothing };
-                if let Some(why) = kind.and_then(|k| k.line_start_problem(&cx, store, tool, element)) {
+                let part = hit_node(from).and_then(|n| Some((n, part_of_node(kind, store, n)?)));
+                if let Some(why) = kind.and_then(|k| k.line_start_problem(&cx, store, tool, part.map(|(_, element)| element))) {
                     return Action::Notice(why);
                 }
-                return match uuid(store, n) {
+                return match part.and_then(|(n, _)| uuid(store, n)) {
                     Some(from_node) => Action::Start(Gesture::Connect { tool, from_node, from }, None),
                     None => Action::Nothing,
                 };
@@ -1306,7 +1306,7 @@ fn adorners(
         if key == "connect" && resp.drag_started_by(egui::PointerButton::Primary) && shell.canvas.gesture.is_none() {
             let problem = |tool: &'static str| {
                 let store = shell.session.as_ref()?.doc();
-                kind.line_start_problem(&shell.cx_ref(), store, tool, store.by_uuid(entity)?)
+                kind.line_start_problem(&shell.cx_ref(), store, tool, store.by_uuid(entity))
             };
             if let Some(tool) = connects.iter().copied().find(|tool| problem(tool).is_none()) {
                 let from = ui.input(|i| i.pointer.press_origin()).filter(|o| o.is_finite()).unwrap_or(b.center());

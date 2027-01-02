@@ -27,6 +27,7 @@ mod edit_menu;
 mod edits_in_properties;
 mod effective;
 mod escape;
+mod include_drawing;
 mod include_lines;
 mod inclusions;
 mod keys_of_the_selection;

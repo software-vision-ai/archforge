@@ -196,7 +196,7 @@ pub trait DiagramKind: Sync {
         let _ = (cx, ui, p, r, chevron, key);
     }
     fn takes_part(&self, store: &Store, element: Obj) -> bool;
-    fn line_start_problem(&self, cx: &CtxRef, store: &Store, tool: &'static str, element: Obj) -> Option<String> {
+    fn line_start_problem(&self, cx: &CtxRef, store: &Store, tool: &'static str, element: Option<Obj>) -> Option<String> {
         let _ = (cx, store, tool, element);
         None
     }

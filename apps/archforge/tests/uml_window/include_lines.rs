@@ -55,7 +55,7 @@ pub(super) fn included(l: &mut Lending, from: &str, to: &str) -> (String, String
     (line, edge)
 }
 
-fn includes(h: &Window) -> usize {
+pub(super) fn includes(h: &Window) -> usize {
     doc(h).alive().filter(|o| doc(h).class_of(*o).ok() == Some(u::INCLUDE)).count()
 }
 
@@ -191,7 +191,40 @@ fn an_includes_word_keeps_off_a_goal_over_its_line_and_off_a_line_across_it() {
     }
 }
 
-fn with_lines(l: Lending, theme: ThemeKind, pairs: &[[&'static str; 2]]) -> (Lending, Vec<String>) {
+#[test]
+fn an_include_between_goals_that_touch_or_cover_each_other_breaks_nothing() {
+    in_both_appearances(|theme| {
+        let mut l = reserving(theme, SIZE);
+        let (line, edge) = included(&mut l, "Reserve a book", "Find a copy");
+        let Lending { mut h, nodes, d, .. } = l;
+        let away = ["Look up a shelf", "Check availability", "Renew a loan", "Member"].map(|name| &nodes[name]);
+        agent(&mut h, "diagram.unplace", json!({ "nodes": away }));
+        let start = node_bounds(&h, &nodes["Reserve a book"]);
+        for routing in ["straight", "right-angled", "curved"] {
+            agent(&mut h, "diagram.style", json!({ "ids": [d], "routing": routing, "avoid": false }));
+            for (dx, dy) in [(1.02, 0.0), (1.0, 0.0), (0.0, 1.0), (0.9, 0.4), (0.5, 0.2), (0.0, 0.3), (0.0, 0.0)] {
+                let at = node_bounds(&h, &nodes["Find a copy"]);
+                let (x, y) = (start.x + start.width * dx - at.x, start.y + start.height * dy - at.y);
+                agent(&mut h, "diagram.move", json!({ "nodes": [nodes["Find a copy"]], "dx": x, "dy": y }));
+                select(&mut h, &[]);
+                let how = format!("{theme:?} {routing} {dx} {dy}");
+                let area = rect_of(&h, "workspace.canvas");
+                for (points, ..) in painted_paths(&h) {
+                    assert!(points.iter().all(|p| p.is_finite()), "{how}: {points:?}");
+                }
+                if painted(&h).iter().any(|t| t == WORD) {
+                    let word = word_at(&h, &edge);
+                    let goals = ["Reserve a book", "Find a copy"].map(|name| figure(&h, &d, &nodes[name]));
+                    assert!(area.contains_rect(word) && !goals.iter().any(|goal| covered(*goal, word)), "{how}: {word:?} under {goals:?}");
+                }
+                select(&mut h, &[&line]);
+                assert_eq!(selected(&h), [line.clone()], "{how}");
+            }
+        }
+    });
+}
+
+pub(super) fn with_lines(l: Lending, theme: ThemeKind, pairs: &[[&'static str; 2]]) -> (Lending, Vec<String>) {
     let Lending { h, made, nodes, d } = l;
     let mut lines = Vec::new();
     let mut h = with_store(&h, theme, SIZE, |st: &mut Store| {
