@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use archforge_diagram::{EDGE, ProjectView, diagram, edge, node};
 use archforge_engine::{CommonSubject, EngineError, Options, ParticipationRule, Reason, Session};
@@ -916,6 +916,39 @@ fn two_associated_use_cases_never_get_a_subject_in_common() {
     });
     let itself = participations::subject_problem(s.doc(), obj(s.doc(), &lend), obj(s.doc(), &kiosk)).map(|p| p.reason(s.doc()));
     assert_eq!(itself, in_common("Lend a book", "Lend a book", "Kiosk"), "a file associates it with itself");
+}
+
+#[test]
+fn every_system_is_offered_as_a_subject_with_what_stands_against_it() {
+    use archforge_uml::participations::Problem;
+    use archforge_uml::use_cases::{SubjectProblem, subject_candidates};
+    let Offered { mut s, goals: [reserve, lend, fine], desk, kiosk, .. } = offered(|_, _, _| {});
+    let package = id(s.doc(), s.doc().container(obj(s.doc(), &lend)).unwrap().unwrap().0);
+    let shelf = run(&mut s, "uml.class.add", json!({ "package": package, "name": "Shelf" }));
+    let label = run(&mut s, "uml.nested.add", json!({ "owner": shelf, "kind": "class", "name": "Label" }));
+    for (cmd, name) in [("uml.interface.add", "Opens"), ("uml.actor.add", "Member"), ("uml.data-type.add", "Money")] {
+        run(&mut s, cmd, json!({ "package": package, "name": name }));
+    }
+    run(&mut s, "uml.template-parameter.add", json!({ "classifier": shelf, "name": "T", "kind": "class" }));
+    let offers = |s: &S, goal: &str| {
+        let st = s.doc();
+        let all = subject_candidates(st, obj(st, goal)).into_iter().map(|(o, problem)| (id(st, o), problem));
+        all.collect::<BTreeMap<String, Option<SubjectProblem>>>()
+    };
+    let shared = |s: &S, goal: &str, other: &str, subject: &str| {
+        let [goal, other, subject] = [goal, other, subject].map(|o| obj(s.doc(), o));
+        Some(SubjectProblem::Associated(Problem::CommonSubject { goal, other, subject }))
+    };
+    let all = offers(&s, &lend);
+    assert_eq!(all.keys().collect::<HashSet<_>>(), HashSet::from([&desk, &kiosk, &shelf, &label]), "classes and components of the model's own");
+    assert_eq!([&all[&desk], &all[&kiosk], &all[&shelf]], [&shared(&s, &lend, &reserve, &desk), &None, &None]);
+    assert_eq!(offers(&s, &reserve)[&desk], Some(SubjectProblem::Already));
+    let fine = offers(&s, &fine);
+    assert_eq!([&fine[&kiosk], &fine[&desk], &fine[&label]], [&Some(SubjectProblem::Already), &None, &None], "no association stands against it");
+    for (subject_id, problem) in all {
+        let taken = s.execute("uml.use-case.subject.add", &subject(&lend, &subject_id));
+        assert_eq!(taken.is_err(), problem.is_some(), "the command judges as the list does: {problem:?}");
+    }
 }
 
 #[test]

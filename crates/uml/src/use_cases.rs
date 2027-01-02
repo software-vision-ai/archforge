@@ -74,6 +74,56 @@ fn named(store: &Store, o: Obj, list: PropId) -> Vec<Obj> {
     store.list(o, list).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|o| store.is_alive(*o)).collect()
 }
 
+fn is_subject(store: &Store, goal: Obj, subject: Obj) -> bool {
+    named(store, goal, use_case::SUBJECT).contains(&subject)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubjectProblem {
+    UmlOwn,
+    Parameter,
+    OffersNone,
+    Already,
+    Associated(crate::participations::Problem),
+}
+
+pub fn subject_problem(store: &Store, goal: Obj, subject: Obj) -> Option<SubjectProblem> {
+    if crate::profiles::library_problem(store, subject).is_some() {
+        return Some(SubjectProblem::UmlOwn);
+    }
+    if crate::templates::is_parameter_element(store, subject) {
+        return Some(SubjectProblem::Parameter);
+    }
+    if !store.class_of(subject).is_ok_and(can_be_subject) {
+        return Some(SubjectProblem::OffersNone);
+    }
+    if is_subject(store, goal, subject) {
+        return Some(SubjectProblem::Already);
+    }
+    crate::participations::subject_problem(store, goal, subject).map(SubjectProblem::Associated)
+}
+
+pub fn subject_candidates(store: &Store, goal: Obj) -> Vec<(Obj, Option<SubjectProblem>)> {
+    crate::contexts::all_systems(store).into_iter().map(|o| (o, subject_problem(store, goal, o))).collect()
+}
+
+fn subject_refusal(store: &Store, goal: Obj, subject: Obj, problem: SubjectProblem) -> CommandError {
+    let on = name_or_id(store, subject);
+    let offers_none = || {
+        let kind = with_article(&crate::contexts::kind_word(store, subject));
+        refuse_unseen("subject", format!("{on} is {kind}, which offers no use cases; a subject is a class or a component"))
+    };
+    match problem {
+        SubjectProblem::UmlOwn => crate::profiles::library_refusal(store, "subject", subject).unwrap_or_else(offers_none),
+        SubjectProblem::Parameter => {
+            crate::templates::parameter_element_why(store, subject).map_or_else(offers_none, |why| refuse_for("subject", why))
+        }
+        SubjectProblem::OffersNone => offers_none(),
+        SubjectProblem::Already => refuse_unseen("subject", format!("{on} is a subject of {} already", name_of(store, goal))),
+        SubjectProblem::Associated(problem) => problem.refusal(store, "subject", goal, subject),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerProblem {
     Itself,
@@ -299,24 +349,8 @@ fn owners_list(ctx: &mut C<'_>, p: &Params) -> R {
 fn subject_add(ctx: &mut C<'_>, p: &Params) -> R {
     let goal = goal_of(ctx.doc, p)?;
     let subject = element_of(ctx.doc, p, "subject")?;
-    if let Some(refused) = crate::profiles::library_refusal(ctx.doc, "subject", subject) {
-        return Err(refused);
-    }
-    if let Some(why) = crate::templates::parameter_element_why(ctx.doc, subject) {
-        return Err(refuse_for("subject", why));
-    }
-    let class = ctx.doc.class_of(subject).map_err(fail)?;
-    if !can_be_subject(class) {
-        let kind = with_article(&crate::contexts::kind_word(ctx.doc, subject));
-        let said = format!("{} is {kind}, which offers no use cases; a subject is a class or a component", name_or_id(ctx.doc, subject));
-        return Err(refuse_unseen("subject", said));
-    }
-    if subjects(ctx.doc, goal).contains(&subject) {
-        let said = format!("{} is a subject of {} already", name_or_id(ctx.doc, subject), name_of(ctx.doc, goal));
-        return Err(refuse_unseen("subject", said));
-    }
-    if let Some(problem) = crate::participations::subject_problem(ctx.doc, goal, subject) {
-        return Err(problem.refusal(ctx.doc, "subject", goal, subject));
+    if let Some(problem) = subject_problem(ctx.doc, goal, subject) {
+        return Err(subject_refusal(ctx.doc, goal, subject, problem));
     }
     ctx.doc.push(goal, use_case::SUBJECT, Value::Ref(subject)).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
@@ -325,9 +359,12 @@ fn subject_add(ctx: &mut C<'_>, p: &Params) -> R {
 fn subject_remove(ctx: &mut C<'_>, p: &Params) -> R {
     let goal = goal_of(ctx.doc, p)?;
     let subject = live_element_of(ctx.doc, p, "subject")?;
-    if !subjects(ctx.doc, goal).contains(&subject) {
+    if !is_subject(ctx.doc, goal, subject) {
         let said = format!("{} is no subject of {}", name_or_id(ctx.doc, subject), name_of(ctx.doc, goal));
         return Err(refuse_unseen("subject", said));
+    }
+    if let Some(refused) = crate::boundaries::depicted_refusal(ctx.doc, ctx.view, goal, subject) {
+        return Err(refused);
     }
     ctx.doc.remove_value(goal, use_case::SUBJECT, &Value::Ref(subject)).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, goal)? }))
@@ -391,7 +428,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Add subject",
             &["Use case"],
             None,
-            "use_case: string; the use case's id; its owner stays\nsubject: string; the id of a class or a component that offers it, not a subject of it yet; refused while the use case is associated with another one of that subject, which UML rules out",
+            "use_case: string; the use case's id; its owner and its figures stay\nsubject: string; the id of a class or a component that offers it, not a subject of it yet; refused while the use case is associated with another one of that subject, which UML rules out; diagram.place and diagram.move never add one, so a batch that draws the use case inside a system's boundary adds the system first",
             has_packages,
             subject_add
         ),
@@ -400,7 +437,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "Remove subject",
             &["Use case"],
             None,
-            "use_case: string; the use case's id; its owner and its other subjects stay\nsubject: string; the id of one of its subjects, which stays in the model",
+            "use_case: string; the use case's id; its owner and its other subjects stay\nsubject: string; the id of one of its subjects, which stays in the model; refused while a diagram draws the use case inside that subject's boundary, with the middle of its figure in it and in no smaller one: move the figure out with diagram.move, or take it off the diagram with diagram.unplace, first or in the same batch",
             has_packages,
             subject_remove
         ),

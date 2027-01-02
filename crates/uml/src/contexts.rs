@@ -103,6 +103,10 @@ pub fn systems(store: &Store, diagram: Obj) -> Vec<Obj> {
     if !is_use_case_diagram(store, diagram) {
         return Vec::new();
     }
+    all_systems(store)
+}
+
+pub fn all_systems(store: &Store) -> Vec<Obj> {
     all(store).into_iter().filter(|o| crate::figures::boundary_word(store, *o).is_some()).collect()
 }
 

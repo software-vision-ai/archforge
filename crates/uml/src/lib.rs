@@ -51,6 +51,7 @@ macro_rules! cmd {
 pub mod actors;
 pub mod applications;
 pub mod bindings;
+pub mod boundaries;
 pub mod claims;
 pub mod commands;
 pub mod components;

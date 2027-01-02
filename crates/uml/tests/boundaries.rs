@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use archforge_diagram::figure::{Text, Tone};
 use archforge_diagram::{Depth, DiagramView, Grid, Hit, Notation, ProjectView, Rect};
-use archforge_engine::{CommandError, EngineError, Options, ParticipationRule, Reason, Session};
+use archforge_engine::{CommandError, EngineError, Options, ParticipationRule, Reason, Session, SubjectDepicted};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
+use archforge_uml::boundaries::{Boundaries, drawn_inside};
 use archforge_uml::{self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, registry};
 use serde_json::{Value as Json, json};
 
@@ -456,4 +457,216 @@ fn a_boundary_stays_under_a_line_that_a_goal_as_large_steps_off() {
         past.windows(2).any(|leg| figure.first_met(leg[0], leg[1]).is_some())
     };
     assert_eq!(["a goal", "a boundary"].map(passed), [false, true], "a line is seen over a boundary");
+}
+
+const GOAL: [f64; 2] = [240.0, 92.0];
+
+fn put(s: &mut S, d: &str, element: &str, [x, y, width, height]: [f64; 4]) -> String {
+    run(s, "diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": y, "width": width, "height": height }))
+}
+
+fn goal_around((x, y): (f64, f64)) -> Rect {
+    Rect::new(x - GOAL[0] / 2.0, y - GOAL[1] / 2.0, GOAL[0], GOAL[1])
+}
+
+fn drawn(s: &S, d: &str) -> Boundaries {
+    Boundaries::drawn(s.doc(), s.view(), obj(s.doc(), d))
+}
+
+fn around(s: &S, d: &str, middle: (f64, f64)) -> Option<String> {
+    drawn(s, d).around(&goal_around(middle)).map(|b| archforge_core::name_of(s.doc(), b.system))
+}
+
+fn inside(s: &S, goal: &str, system: &str) -> Vec<String> {
+    let st = s.doc();
+    drawn_inside(st, s.view(), obj(st, goal), obj(st, system)).into_iter().map(|a| a.name).collect()
+}
+
+#[test]
+fn a_goal_is_drawn_inside_the_boundary_that_holds_its_middle() {
+    let (mut s, f) = desk();
+    put(&mut s, &f.goals, &f.desk, [100.0, 50.0, 480.0, 400.0]);
+    for (middle, system) in [
+        ((340.0, 250.0), Some("Library desk")),
+        ((100.0, 50.0), Some("Library desk")),
+        ((580.0, 450.0), Some("Library desk")),
+        ((99.5, 250.0), None),
+        ((580.5, 250.0), None),
+        ((340.0, 49.5), None),
+        ((340.0, 450.5), None),
+    ] {
+        assert_eq!(around(&s, &f.goals, middle).as_deref(), system, "{middle:?}");
+    }
+}
+
+#[test]
+fn the_innermost_boundary_holds_a_goal_and_of_equal_ones_the_one_in_front() {
+    let (mut s, f) = desk();
+    put(&mut s, &f.goals, &f.kiosk, [200.0, 200.0, 300.0, 200.0]);
+    put(&mut s, &f.goals, &f.desk, [0.0, 0.0, 1000.0, 800.0]);
+    assert_eq!(around(&s, &f.goals, (350.0, 300.0)).as_deref(), Some("Kiosk"), "nested, and placed before the one around it");
+    assert_eq!(around(&s, &f.goals, (700.0, 300.0)).as_deref(), Some("Library desk"), "beside the nested one");
+    put(&mut s, &f.goals, &f.inner, [450.0, 200.0, 200.0, 200.0]);
+    assert_eq!(around(&s, &f.goals, (480.0, 300.0)).as_deref(), Some("Counter"), "the smaller of two that overlap");
+    assert_eq!(around(&s, &f.goals, (440.0, 300.0)).as_deref(), Some("Kiosk"));
+    let second = diagram(&mut s, USE_CASE_DIAGRAM, &f.rooms, "More goals");
+    let first = put(&mut s, &second, &f.desk, [0.0, 0.0, 400.0, 400.0]);
+    put(&mut s, &second, &f.kiosk, [200.0, 0.0, 400.0, 400.0]);
+    assert_eq!(around(&s, &second, (300.0, 200.0)).as_deref(), Some("Kiosk"), "of equal ones the one in front");
+    run(&mut s, "diagram.resize", json!({ "node": first, "width": 399, "height": 400 }));
+    assert_eq!(around(&s, &second, (300.0, 200.0)).as_deref(), Some("Library desk"));
+}
+
+#[test]
+fn only_what_is_drawn_says_where_a_goal_is() {
+    let (mut s, f) = desk();
+    let desk = put(&mut s, &f.goals, &f.desk, [0.0, 0.0, 480.0, 400.0]);
+    let kiosk = put(&mut s, &f.goals, &f.kiosk, [600.0, 0.0, 480.0, 400.0]);
+    let at = json!({ "diagram": f.goals, "element": f.lend, "x": 700, "y": 100, "parent": desk });
+    let lend = run(&mut s, "diagram.place", at);
+    assert_eq!((inside(&s, &f.lend, &f.desk), inside(&s, &f.lend, &f.kiosk)), (vec![], vec!["Member services".to_string()]));
+    run(&mut s, "diagram.note", json!({ "diagram": f.goals, "text": "Front desk", "x": 760, "y": 100, "width": 120, "height": 90 }));
+    put(&mut s, &f.goals, &f.member, [760.0, 100.0, 120.0, 92.0]);
+    let find = run(&mut s, "uml.use-case.add", json!({ "owner": f.services, "name": "Find a book" }));
+    put(&mut s, &f.goals, &find, [700.0, 100.0, 240.0, 92.0]);
+    assert_eq!(around(&s, &f.goals, (820.0, 146.0)).as_deref(), Some("Kiosk"), "no note, actor or goal is a boundary");
+    place(&mut s, &f.classes, &f.desk, (0.0, 0.0));
+    assert_eq!(drawn(&s, &f.classes), Boundaries::default(), "nor a card of a structure diagram");
+    run(&mut s, "diagram.move", json!({ "nodes": [kiosk], "dx": 0, "dy": 500 }));
+    assert_eq!(around(&s, &f.goals, (820.0, 146.0)), None);
+    run(&mut s, "diagram.move", json!({ "nodes": [lend], "dx": -580, "dy": 0 }));
+    assert_eq!((inside(&s, &f.lend, &f.desk), inside(&s, &f.lend, &f.kiosk)), (vec!["Member services".to_string()], vec![]));
+    run(&mut s, "element.remove", json!({ "ids": [f.kiosk] }));
+    assert_eq!(around(&s, &f.goals, (820.0, 646.0)), None, "a removed system holds nothing");
+}
+
+#[test]
+fn a_goal_and_a_system_name_every_diagram_where_one_is_drawn_inside_the_other() {
+    let (mut s, f) = desk();
+    let more = ["Zoo", "atlas", "Member services", "Apart", "Alone"].map(|name| diagram(&mut s, USE_CASE_DIAGRAM, &f.rooms, name));
+    for (d, x) in [(&f.goals, 100.0), (&more[0], 100.0), (&more[1], 100.0), (&more[2], 100.0), (&more[3], 900.0)] {
+        put(&mut s, d, &f.desk, [0.0, 0.0, 480.0, 400.0]);
+        put(&mut s, d, &f.lend, [x, 100.0, 240.0, 92.0]);
+    }
+    put(&mut s, &more[4], &f.lend, [100.0, 100.0, 240.0, 92.0]);
+    assert_eq!(inside(&s, &f.lend, &f.desk), ["atlas", "Member services", "Member services", "Zoo"]);
+    let st = s.doc();
+    for a in drawn_inside(st, s.view(), obj(st, &f.lend), obj(st, &f.desk)) {
+        assert_eq!(archforge_diagram::diagram_of(st, a.figure), Some(a.diagram));
+        assert_eq!(st.get(a.figure, archforge_diagram::node::ELEMENT).unwrap().as_ref(), Some(obj(st, &f.lend)));
+        assert_eq!(a.path, if a.diagram == obj(st, &f.goals) { vec!["Library", "Services"] } else { vec!["Library", "Services", "Rooms"] });
+    }
+    put(&mut s, &f.goals, &f.kiosk, [50.0, 50.0, 400.0, 300.0]);
+    assert_eq!(inside(&s, &f.lend, &f.desk), ["atlas", "Member services", "Zoo"], "inside Kiosk, which stands inside the desk, it is Kiosk's");
+    assert_eq!(inside(&s, &f.lend, &f.kiosk), ["Member services"]);
+}
+
+#[test]
+fn a_new_goal_settles_wholly_inside_the_boundary_its_middle_is_in() {
+    let (mut s, f) = desk();
+    put(&mut s, &f.goals, &f.desk, [0.0, 0.0, 480.0, 400.0]);
+    let small = run(&mut s, "uml.class.add", json!({ "package": f.rooms, "name": "Locker" }));
+    put(&mut s, &f.goals, &small, [600.0, 0.0, 200.0, 300.0]);
+    let tiny = run(&mut s, "uml.class.add", json!({ "package": f.rooms, "name": "Shelf" }));
+    put(&mut s, &f.goals, &tiny, [1000.0, 0.0, 60.0, 50.0]);
+    let wide = run(&mut s, "uml.class.add", json!({ "package": f.rooms, "name": "Hall" }));
+    put(&mut s, &f.goals, &wide, [0.0, 1000.0, 1000.0, 400.0]);
+    put(&mut s, &f.goals, &f.kiosk, [100.0, 1000.0, 300.0, 400.0]);
+    let drawn = drawn(&s, &f.goals);
+    for (middle, at, why) in [
+        ((240.0, 200.0), (120.0, 154.0), "where it was asked for"),
+        ((240.4, 200.4), (120.0, 154.0), "on whole numbers"),
+        ((0.0, 0.0), (0.0, 0.0), "shifted in from the corner"),
+        ((480.0, 400.0), (240.0, 308.0), "and from the far one"),
+        ((610.0, 10.0), (490.0, 0.0), "shifted the one way that has room"),
+        ((1010.0, 20.0), (890.0, -26.0), "no room at all"),
+        ((480.4, 200.0), (360.4, 154.0), "outside, and never rounded inside"),
+        ((-500.0, 200.0), (-620.0, 154.0), "outside"),
+        ((90.0, 1200.0), (-30.0, 1154.0), "a shift would bring it into another system"),
+    ] {
+        let (asked, got) = (goal_around(middle), drawn.settled(goal_around(middle)));
+        assert_eq!((got.x, got.y), at, "{middle:?}: {why}");
+        assert_eq!((got.width, got.height), (GOAL[0], GOAL[1]));
+        assert_eq!(drawn.around(&got), drawn.around(&asked), "{middle:?}: in the same system");
+    }
+}
+
+fn offers(s: &mut S, goal: &str, systems: &[&String]) {
+    for system in systems {
+        run(s, "uml.use-case.subject.add", json!({ "use_case": goal, "subject": system }));
+    }
+}
+
+fn depicted(s: &mut S, goal: &str, subject: &str) -> (SubjectDepicted, String) {
+    let refused = refusal(s, "uml.use-case.subject.remove", json!({ "use_case": goal, "subject": subject }));
+    assert_eq!(refused.key.as_deref(), Some("subject"));
+    let Some(Reason::SubjectDepicted(why)) = refused.reason else { panic!("{:?}", refused.reason) };
+    (*why, refused.message)
+}
+
+#[test]
+fn a_subject_stays_while_a_diagram_draws_the_goal_inside_it() {
+    let (mut s, f) = desk();
+    offers(&mut s, &f.lend, &[&f.desk, &f.kiosk]);
+    put(&mut s, &f.goals, &f.desk, [0.0, 0.0, 480.0, 400.0]);
+    put(&mut s, &f.goals, &f.kiosk, [600.0, 0.0, 480.0, 400.0]);
+    let figure = put(&mut s, &f.goals, &f.lend, [100.0, 100.0, 240.0, 92.0]);
+    let (why, said) = depicted(&mut s, &f.lend, &f.desk);
+    let on: Box<[String]> = Box::new(["Member services".into()]);
+    assert_eq!(why, SubjectDepicted { goal: "Lend a book".into(), subject: "Library desk".into(), diagrams: on, omitted: 0 });
+    assert_eq!(
+        said,
+        format!(
+            "Lend a book is drawn inside Library desk on Member services ({}) as the node {figure}, and no use case stands inside a system that is no subject of it: move each node out of the boundary with diagram.move, or take it off its diagram with diagram.unplace, first or in the same batch",
+            f.goals
+        )
+    );
+    let remove = |system: &str| json!({ "use_case": f.lend, "subject": system });
+    let owner = |s: &mut S| read(s, "uml.use-case.list", json!({}))["use_cases"][0]["owner"].clone();
+    let (drawn, owned) = (nodes(&mut s, &f.goals), owner(&mut s));
+    one_step(&mut s, "uml.use-case.subject.remove", remove(&f.kiosk));
+    assert_eq!((nodes(&mut s, &f.goals), owner(&mut s)), (drawn, owned.clone()), "the boundary, the figure and the owner stay");
+    s.undo().unwrap();
+    for (cmd, p) in [
+        ("diagram.move", json!({ "nodes": [figure], "dx": 0, "dy": 600 })),
+        ("diagram.move", json!({ "nodes": [figure], "dx": 600, "dy": 0 })),
+        ("diagram.unplace", json!({ "nodes": [figure] })),
+    ] {
+        run(&mut s, cmd, p.clone());
+        one_step(&mut s, "uml.use-case.subject.remove", remove(&f.desk));
+        assert_eq!(owner(&mut s), owned, "{cmd}: its owner is still the desk");
+        s.undo().unwrap();
+        s.undo().unwrap();
+        let both = s.batch("Unlink", |b| {
+            b.execute(cmd, &p)?;
+            b.execute("uml.use-case.subject.remove", &remove(&f.desk))?;
+            Ok(())
+        });
+        both.unwrap();
+        s.undo().unwrap();
+        depicted(&mut s, &f.lend, &f.desk);
+    }
+}
+
+#[test]
+fn the_refusal_names_every_diagram_and_tells_those_of_one_name_apart() {
+    let (mut s, f) = desk();
+    offers(&mut s, &f.lend, &[&f.desk]);
+    let more = ["member services", "Atlas", "Zoo", "Zoo"].map(|name| diagram(&mut s, USE_CASE_DIAGRAM, &f.rooms, name));
+    for d in [&f.goals].into_iter().chain(&more) {
+        put(&mut s, d, &f.desk, [0.0, 0.0, 480.0, 400.0]);
+        put(&mut s, d, &f.lend, [100.0, 100.0, 240.0, 92.0]);
+    }
+    let named = ["Atlas", "Member services (Library::Services)", "member services (Library::Services::Rooms)", "Zoo (1)", "Zoo (2)"];
+    let (why, said) = depicted(&mut s, &f.lend, &f.desk);
+    assert_eq!((why.diagrams.to_vec(), why.omitted), (named.map(String::from).to_vec(), 0));
+    assert!(named.iter().all(|name| said.contains(name)) && more.iter().all(|d| said.contains(d.as_str())), "{said}");
+    for i in 0..8 {
+        let d = diagram(&mut s, USE_CASE_DIAGRAM, &f.rooms, &format!("Zz {i}"));
+        put(&mut s, &d, &f.desk, [0.0, 0.0, 480.0, 400.0]);
+        put(&mut s, &d, &f.lend, [100.0, 100.0, 240.0, 92.0]);
+    }
+    let (why, said) = depicted(&mut s, &f.lend, &f.desk);
+    assert_eq!((why.diagrams.len(), why.omitted), (10, 3));
+    assert!(said.contains(", 3 more, and no use case"), "{said}");
 }
