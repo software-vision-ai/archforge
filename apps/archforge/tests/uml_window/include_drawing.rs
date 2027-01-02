@@ -262,6 +262,7 @@ fn a_press_on_anything_but_a_goal_says_at_once_where_an_include_begins() {
                 select(&mut h, &[&made["Look up a shelf"]]);
                 take_include(&mut h);
                 arm(&mut h);
+                h.state_mut().canvas.notice = None;
                 let before = (rows_now(&h), revision(&h));
                 if way == "a click" {
                     click(&mut h, at);

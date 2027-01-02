@@ -174,18 +174,21 @@ fn an_includes_word_keeps_off_a_goal_over_its_line_and_off_a_line_across_it() {
     let (_, edge) = included(&mut l, "Reserve a book", "Look up a shelf");
     let (_, other) = included(&mut l, "Check availability", "Find a copy");
     let Lending { mut h, nodes, d, .. } = l;
-    for over in [false, true] {
-        if over {
+    for over in ["an actor", "a goal", "the other line alone"] {
+        if over == "a goal" {
             let (at, middle) = (node_bounds(&h, &nodes["Renew a loan"]), (370.0, 215.0));
             let by = json!({ "nodes": [nodes["Renew a loan"]], "dx": middle.0 - at.x - at.width / 2.0, "dy": middle.1 - at.y - at.height / 2.0 });
             agent(&mut h, "diagram.move", by);
             agent(&mut h, "diagram.unplace", json!({ "nodes": [nodes["Member"]] }));
             h.run();
+        } else if over != "an actor" {
+            agent(&mut h, "diagram.unplace", json!({ "nodes": [nodes["Renew a loan"]] }));
+            h.run();
         }
         let lines = [&edge, &other].map(|e| (drawn_include(&h, &d, e).0, word_at(&h, e)));
         for (_, word) in &lines {
             assert!(!lines.iter().any(|(line, _)| struck(*word, line)), "{over}: {word:?} of {lines:?}");
-            assert!(!over || !covered(figure(&h, &d, &nodes["Renew a loan"]), *word), "{over}: {word:?}");
+            assert!(over != "a goal" || !covered(figure(&h, &d, &nodes["Renew a loan"]), *word), "{over}: {word:?}");
         }
         assert!(!lines[0].1.intersects(lines[1].1), "{over}: {lines:?}");
     }

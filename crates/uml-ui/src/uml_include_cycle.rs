@@ -69,7 +69,6 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     } else {
         dialog::one_at_a_time(ui.ctx(), None);
         ui.memory_mut(|m| m.focused().into_iter().for_each(|held| m.surrender_focus(held)));
-        cx.canvas.focused = true;
         ui.ctx().request_repaint();
     }
 }
