@@ -20,6 +20,7 @@ const APART: f64 = 24.0;
 const WORDS: f64 = 64.0;
 const ROOM: f64 = 0.65;
 const CLEAR: f64 = 12.0;
+const JOG: f64 = 0.4;
 const REMEMBERED: usize = 4096;
 const REMEMBERED_POINTS: usize = 250_000;
 const MAX_WALLS: usize = 64;
@@ -61,8 +62,8 @@ impl Lane {
         (if by < ay { self.beside } else { -self.beside }, if bx < ax { -self.beside } else { self.beside })
     }
 
-    fn within(self, shift: f64, gap: f64) -> f64 {
-        if self.widest > 0.0 { shift * (gap.abs() * 0.4 / self.widest).min(1.0) } else { 0.0 }
+    fn within(self, shift: f64, most: f64) -> f64 {
+        if self.widest > 0.0 { shift * (most.abs() / self.widest).min(1.0) } else { 0.0 }
     }
 
     fn passing(leg: f64) -> f64 {
@@ -199,25 +200,25 @@ pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, rect: impl F
             lanes[i] = Lane { beside: if lines[i].1[0].0 == first { far } else { -far }, widest: steps / 2.0 * apart, ..Lane::default() };
         }
     }
-    let mut groups: HashMap<(Obj, Side), Vec<(f64, f64, Obj, usize)>> = HashMap::new();
+    let mut groups: HashMap<(Obj, Side), Vec<Place>> = HashMap::new();
     for ((e, [(s, rs), (t, rt)]), lane) in lines.iter().zip(&lanes) {
         let (x, y) = lane.shift(rs, rt);
-        for (end, own, of, other) in [(0, *s, rs, rt), (1, *t, rt, rs)] {
+        for (end, own, of, to, other) in [(0, *s, rs, *t, rt), (1, *t, rt, *s, rs)] {
             if let Some((side, _)) = facing(of, other) {
                 let (cx, cy) = centre(other);
                 let (along, beside) = if side.flat() { (cy, y) } else { (cx, x) };
-                groups.entry((own, side)).or_default().push((along, beside, *e, end));
+                groups.entry((own, side)).or_default().push(Place { line: *e, end, to, along, beside });
             }
         }
     }
     let mut out: HashMap<Obj, Lane> = HashMap::new();
     for mut group in groups.into_values() {
-        group.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)).then(p.2.cmp(&q.2)).then(p.3.cmp(&q.3)));
+        group.sort_by(|p, q| p.along.total_cmp(&q.along).then(p.line.cmp(&q.line)).then(p.end.cmp(&q.end)));
         let n = group.len();
-        for (k, (_, _, e, end)) in group.into_iter().enumerate() {
+        for (k, place) in side_by_side(group).into_iter().enumerate() {
             let at = if n > 1 { 0.2 + 0.6 * k as f64 / (n - 1) as f64 } else { 0.5 };
-            let slot = &mut out.entry(e).or_default().ends;
-            if end == 0 {
+            let slot = &mut out.entry(place.line).or_default().ends;
+            if place.end == 0 {
                 slot.0 = at;
             } else {
                 slot.1 = at;
@@ -229,6 +230,30 @@ pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, rect: impl F
         out.insert(*e, Lane { ends, ..lane });
     }
     out
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    line: Obj,
+    end: usize,
+    to: Obj,
+    along: f64,
+    beside: f64,
+}
+
+fn side_by_side(mut group: Vec<Place>) -> Vec<Place> {
+    let mut joining: HashMap<Obj, Vec<usize>> = HashMap::new();
+    for (k, place) in group.iter().enumerate() {
+        joining.entry(place.to).or_default().push(k);
+    }
+    for slots in joining.into_values().filter(|slots| slots.len() > 1) {
+        let mut same: Vec<Place> = slots.iter().map(|k| group[*k]).collect();
+        same.sort_by(|p, q| p.beside.total_cmp(&q.beside));
+        for (k, place) in slots.into_iter().zip(same) {
+            group[k] = place;
+        }
+    }
+    group
 }
 
 fn spacing([from, to]: &[Rect; 2], steps: usize) -> f64 {
@@ -335,10 +360,10 @@ fn right_angled(from: &Outline, to: &Outline, lane: Lane) -> Vec<P> {
     let (a, b) = (out.port(from, lane.ends.0), into.port(to, lane.ends.1));
     let (edge, other) = (out.mid(&room, 0.5), into.mid(&far, 0.5));
     simplify(if out.flat() {
-        let mx = (edge.0 + other.0) / 2.0 + lane.within(x, other.0 - edge.0) * Lane::passing(b.1 - a.1);
+        let mx = (edge.0 + other.0) / 2.0 + lane.within(x, (other.0 - edge.0) * JOG) * Lane::passing(b.1 - a.1);
         vec![a, (mx, a.1), (mx, b.1), b]
     } else {
-        let my = (edge.1 + other.1) / 2.0 + lane.within(y, other.1 - edge.1) * Lane::passing(b.0 - a.0);
+        let my = (edge.1 + other.1) / 2.0 + lane.within(y, (other.1 - edge.1) * JOG) * Lane::passing(b.0 - a.0);
         vec![a, (a.0, my), (b.0, my), b]
     })
 }
@@ -503,11 +528,14 @@ fn curved(from: &Outline, to: &Outline, lane: Lane) -> Vec<P> {
     let (room, far) = (from.extent(), to.extent());
     let Some((out, into)) = facing(&room, &far) else { return apart(from, to, lane.beside) };
     let (a, b) = (out.port(from, lane.ends.0), into.port(to, lane.ends.1));
-    let span = ((b.0 - a.0).abs() + (b.1 - a.1).abs()) * 0.4;
-    let k = span.max(40.0);
+    let (wide, high) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
+    let span = (wide + high) * 0.4;
+    let gap = if out.flat() { wide } else { high };
+    let k = if lane.widest > 0.0 { span.min(gap) } else { span }.max(40.0);
     let (o, i) = (out.out(), into.out());
     let (x, y) = lane.shift(&room, &far);
-    let (x, y) = if out.flat() { (lane.within(x, b.0 - a.0) * 4.0 / 3.0, 0.0) } else { (0.0, lane.within(y, b.1 - a.1) * 4.0 / 3.0) };
+    let aside = |shift: f64, leg: f64| lane.within(shift, k / 2.0) * Lane::passing(leg);
+    let (x, y) = if out.flat() { (aside(x, b.1 - a.1), 0.0) } else { (0.0, aside(y, b.0 - a.0)) };
     let c1 = (a.0 + o.0 * k + x, a.1 + o.1 * k + y);
     let c2 = (b.0 + i.0 * k + x, b.1 + i.1 * k + y);
     (0..=CURVE_STEPS)
