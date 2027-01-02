@@ -1,5 +1,5 @@
 use archforge_diagram::figure::{EndMark, LINK_ROOM, Lead, Tone};
-use archforge_diagram::{DIAGRAM, DiagramView, Grid, LabelPlace, edge, label, node};
+use archforge_diagram::{DIAGRAM, Depth, DiagramView, Grid, LabelPlace, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -506,7 +506,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let reached = ui.input(|i| i.pointer.hover_pos()).filter(|_| ui.rect_contains_pointer(r));
         let words = reached.and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
             Some(OnTop::Part(t)) => t.hover.clone(),
-            Some(OnTop::Label(b)) => idle.then(|| b.whole.clone()),
+            Some(OnTop::Label(b)) => (idle && b.hovers).then(|| b.whole.clone()),
             Some(OnTop::Card) => None,
             None => shell.canvas.extra_labels.iter().rev().find(|l| idle && l.rect.contains(at)).map(|l| l.hover.clone()),
         });
@@ -731,7 +731,13 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         label_drag: live.label_drag,
         words: std::cell::RefCell::new(Vec::new()),
     };
-    let mut badges = Vec::new();
+    let (mut badges, mut cards) = (Vec::new(), Vec::new());
+    let grounds = visible.nodes.partition_point(|n| grid.depth(*n) == Depth::Ground);
+    let (ground, above) = visible.nodes.split_at_mut(grounds);
+    ground.sort_by(|a, b| archforge_diagram::grid::larger_first(&draw.model_rect(*a), &draw.model_rect(*b)));
+    for n in ground {
+        badges.extend(draw_node(clip, &draw, *n, registry, ui, &mut cards));
+    }
     for e in &visible.edges {
         badges.extend(draw_edge(clip, &draw, *e, registry, ui));
     }
@@ -740,8 +746,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     }
     draw_nesting_lines(clip, &draw);
     let extra_labels = draw.kind.map(|k| k.draw_extras(clip, &draw, registry, ui)).unwrap_or_default();
-    let mut cards = Vec::new();
-    for n in &visible.nodes {
+    for n in above {
         badges.extend(draw_node(clip, &draw, *n, registry, ui, &mut cards));
     }
     Drawn {
@@ -1048,7 +1053,7 @@ fn draw_nesting_lines(paint: &egui::Painter, d: &Drawing<'_>) {
     for (n, _) in d.boxes() {
         let Some(e) = element_of(store, n, node::ELEMENT) else { continue };
         let Some(notation) = d.notations.of_element(store, e) else { continue };
-        let Some(owner) = notation.nested_in(store, e) else { continue };
+        let Some(owner) = notation.nested_in(store, e, d.diagram) else { continue };
         let Some(on) = node_of.get(&owner).copied() else { continue };
         let others: Vec<Rect> = d.boxes().filter(|(b, _)| *b != on && *b != n).map(|(b, _)| d.node_rect(b)).collect();
         let Some((points, centre)) = nesting_route(d.node_rect(on), d.node_rect(n), CONTAINMENT_RADIUS * z, &others) else { continue };
@@ -1437,13 +1442,18 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     let scale = (inner.width() / shown.width().max(1.0)).min(inner.height() / shown.height().max(1.0));
     let map = |q: Pos2| inner.min + (q - shown.min) * scale + (inner.size() - shown.size() * scale) / 2.0;
     let boxed = paint.with_clip_rect(bx);
-    for (_, b) in grid.into_iter().flat_map(Grid::nodes) {
+    for (n, b) in grid.into_iter().flat_map(Grid::nodes) {
         let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !nr.is_finite() {
             continue;
         }
         let small = Rect::from_min_max(map(nr.min), map(nr.max));
-        boxed.rect_filled(Rect::from_min_size(small.min, small.size().max(Vec2::splat(2.0))), 1.0, p.accent);
+        let small = Rect::from_min_size(small.min, small.size().max(Vec2::splat(2.0)));
+        if grid.is_some_and(|g| g.depth(n) == Depth::Ground) {
+            boxed.rect_stroke(small, 0.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
+        } else {
+            boxed.rect_filled(small, 1.0, p.accent);
+        }
     }
     if bounds.is_none() {
         let g = ux::galley(&paint, &tr("Empty diagram"), types::SMALL, p.text_muted, Some(inner.width()));

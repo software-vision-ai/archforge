@@ -161,6 +161,8 @@ str		«enumeration»	«enumeration»
 str		«dataType»	«dataType»
 str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
+str		«class»	«class»
+str		«component»	«component»
 str		{keywords} · {package}	{keywords} · {package}
 str		Type unresolved	Tipo sin resolver
 str	origin	Local	Local
@@ -612,6 +614,7 @@ str		Add object	Añadir objeto
 str		Place object	Colocar objeto
 str		Place actor	Colocar actor
 str		Place use case	Colocar caso de uso
+str		Place system boundary	Colocar límite del sistema
 str		Add actor	Añadir actor
 str		New actor	Nuevo actor
 str		A role played by a person or an external system.	Un rol que desempeña una persona o un sistema externo.

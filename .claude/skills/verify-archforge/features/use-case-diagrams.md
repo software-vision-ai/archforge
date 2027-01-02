@@ -3,10 +3,11 @@
 A person makes a UML use case diagram of a package, a class, an interface or another element that UC-9
 lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
 group in the Diagrams explorer. The diagram shows actors, each as a stick figure with its name, use cases, each
-as an ellipse with its name inside, the lines that join them, and notes; the same actor and the same use case
-stand on any number of them.
+as an ellipse with its name inside, the lines that join them, notes, and classes and components as system
+boundaries, each a rectangle with its keyword and its name behind all the rest; the same actor, use case or system
+stands on any number of them.
 Use cases are in the model, with rows in Models and Properties of their own, and so are components, the systems
-that own use cases and offer them, which no diagram shows yet.
+that own use cases and offer them.
 
 ## Sub-features
 
@@ -26,9 +27,9 @@ that own use cases and offer them, which no diagram shows yet.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
 - UC-5: the canvas has Select, Pan, Actor (UC-24), Use case (UC-28), Relationship (UC-32), Note, Link note and the
-  view tools. Notes are added, moved, linked to an actor's figure or a use case's ellipse, undone and redone.
-  Anything but an actor or a use case dragged in from Models is refused in a sentence on the canvas, which names it as
-  Models does, and `diagram.place` refuses it too.
+  view tools. Notes are added, moved, linked to an actor's figure, a use case's ellipse or a system boundary, undone
+  and redone. Anything but an actor, a use case, a class or a component dragged in from Models is refused in a sentence
+  on the canvas, which names it as Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   or class is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
@@ -276,7 +277,8 @@ that own use cases and offer them, which no diagram shows yet.
   for that class's package, moves it in one undo step; what it owns and offers, its description and its diagrams stay.
   A taken name refuses the move with the reason. Use cases are made in it and moved into it and out of it (UC-29), it
   is a subject of others and the context of use case diagrams. It nests nothing else. Lists of types, of an object's
-  classifiers, of constrained elements and of ends have none, and its row dropped on any canvas is refused there.
+  classifiers, of constrained elements and of ends have none. Its row dropped on a use case diagram shows it there
+  (UC-36), and on any other canvas it is refused.
   Deleting it takes its own use cases, with their ellipses, and its diagrams, which the question names, and what it
   only offers stays; deleting a package hands its components up. The search finds one as `Component · ` and its path.
   No relationship is made with one: an actor or a use case at the other end is refused as what UML allows and Archforge
@@ -316,13 +318,39 @@ that own use cases and offer them, which no diagram shows yet.
   and multiplicities do not show and are kept. Associations that only a file has, such as an actor with a class, stand
   in the same lists and show the Properties of an association between classes.
 - UC-34: a use case that includes another (AR-978). An agent makes the include with `uml.include.add`, once for each
-  pair and never in a circle, and moves either end or both with `uml.relationship.reconnect`. Its line is UC-35; Models has
+  pair and never in a circle, and moves either end or both with `uml.relationship.reconnect`. Its line is UC-36; Models has
   no row for it. The include just made is selected: Properties call it
   an Include, hold its description alone, and Skills say that relationships carry none. The question before a use case
   or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Working
   changes and a comparison name it "Reserve → Check" with the kind Include. A reason from a refused one names the use
   cases in the person's language.
-- UC-35: the line of an include on a use case diagram (AR-978). The Relationship tool's chevron and the Model menu offer
+- UC-35: a class or a component as a system boundary on use case diagrams (AR-974). Its row in Models dragged onto a
+  use case diagram, or an agent's `diagram.place`, shows it there as a rectangle of 480 by 400 with square corners,
+  «class» or «component» at its upper left and its name under that, and nothing else of it; a class inside a class too,
+  whatever package holds it. An association class, an interface, a stereotype and every other kind are refused there,
+  and a component on a structure diagram, a person in a sentence and an agent with the reason. Once on each diagram:
+  dropped a second time it is selected and brought into view. It has no fill, so that the canvas shows through, until
+  Appearance gives it one; an actor in it, and a boundary in it without a fill, is then drawn dark on a light fill and
+  light on a dark one. It lies behind the actors, the use cases, the notes and the lines, whichever was placed first:
+  they stay in sight and are clicked, dragged and renamed in it, and a click on its empty inside, or on its name, takes
+  the boundary. Of two boundaries the larger lies behind the smaller, whichever was placed first, also while one is
+  resized, in an earlier version and on each side of a comparison; two of one size lie in the order placed. It is
+  dragged alone: what stands in it stays. The Actor, Use case, Relationship and Note tools and a row from Models do in it what they do
+  beside it. A line between an actor and a use case runs over it, in front of its fill and straight through it also
+  where lines go around figures, and is clicked there; none starts or ends at it, it has no handle that draws one, and
+  a line dragged over its empty inside finds what it does over the empty canvas. Its name is on one line and ends in
+  "…" inside the rectangle, whole on hover and for a screen reader. A double click and F2 rename the class or
+  component, with the reason of a refusal on a card of its own. As for every figure, the diagram moves by the shortest
+  way until the name's field is in sight and clear of the minimap and the toolbar, and not at all where it is; of a field
+  wider than the canvas its start and the caret are. It does so again as the name is typed, as the window gets smaller
+  and as an agent moves the figure, but leaves a view that is scrolled or zoomed. The field never shows outside the
+  canvas. Its place, size and look are this diagram's alone: what
+  the class gains never changes its size, the card of the same class on a structure diagram stays as it is, and the
+  other way round. No owner and no subject changes, and no relationship of the class is drawn or offered. Delete takes
+  it off the diagram alone; Shift+Delete and "Delete from the model…" ask first. Each of these is one undo step. An
+  earlier version shows it to look at only, a comparison draws it on both sides, and the minimap draws its outline.
+  Arrange lays it out beside the other figures, and does not keep use cases in it yet.
+- UC-36: the line of an include on a use case diagram (AR-978). The Relationship tool's chevron and the Model menu offer
   Association and Include, in this order, and the tool shows and keeps the kind taken, apart from a structure diagram's. A
   drag from the including use case to the included one makes the include and its line in one undo step and selects the
   line: dashed, an open arrow at the included use case, «include» beside its middle and never on the line, on a use case
@@ -349,6 +377,7 @@ that own use cases and offer them, which no diagram shows yet.
   row in Models.
 - A component: right click a package in Models → New ▸ Component, or **+** in Models with something of the package
   selected.
+- A system boundary: drag the row of a class or a component from Models onto the canvas.
 - Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` and
   `uml_component` tools.
 
@@ -396,10 +425,10 @@ package.
 - The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.actor`, `.use-case`, `.relationship`,
   `.relationship-kinds`, `.note`, `.link`, `.grid` and `.arrange`, and no `.classifier`, `.package` or `.object`. Click `workspace.tools.note`, then the
   empty canvas, and type a text: `diagram.get` has one node. Drag the note, undo and redo: its `x`
-  and `y` follow. Drag a class, a package, an object and an object without a name from Models onto the
+  and `y` follow. Drag an interface, a package, an object and an object without a name from Models onto the
   canvas: each says "A diagram of this kind does not show <name>." on the canvas, the last one by
   what its row says, such as `: Order`, and `document.inspect` gives the same
-  revision. `$V exec diagram.place '{"diagram":"<id>","element":"<class id>","x":0,"y":0}'` is
+  revision. `$V exec diagram.place '{"diagram":"<id>","element":"<interface id>","x":0,"y":0}'` is
   refused with nothing changed.
 - Default and name (UC-6), on a package without a structure diagram: after a use case diagram is
   made, `$V exec uml.package.default.get '{"package":"<id>"}'` gives no default; the first structure
@@ -570,7 +599,7 @@ package.
   that its node lies over the last letters: a click on them selects the first. Rename the first back to `Member`.
   Double click its name and drag the lower right corner of its node down by 120 while the field is open: the field goes
   along under the feet and stands there when the button is let go; Escape, and undo.
-  Drag `Member` onto a structure diagram and `Desk` onto `Lending`: "A diagram of this kind does
+  Drag `Member` onto a structure diagram and the row of `Services` onto `Lending`: "A diagram of this kind does
   not show <name>.", with the revision as before. An agent adds and places one in one step: `$V app
   engine.batch` with `uml.actor.add` and then `diagram.place` with `"element": "$0.id"`; one undo takes both.
   Save, close and reopen: both diagrams show `Member` where it stood.
@@ -711,9 +740,9 @@ package.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`
-  for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures` and
-  `workspace-use-case-figures` for the figures, `--screen workspace-use-case-lines` and
-  `workspace-use-case-line-dragged` for the lines, `--screen workspace-include-lines`, `workspace-include-dragged` and
+  for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures`,
+  `workspace-use-case-figures` and `workspace-system-boundaries` for the figures, `--screen workspace-use-case-lines`
+  and `workspace-use-case-line-dragged` for the lines, `--screen workspace-include-lines`, `workspace-include-dragged` and
   `workspace-include-cycle` for an include, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
   `workspace-new-use-case` and `workspace-new-use-case-owners` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
@@ -741,7 +770,7 @@ package.
   - `$V exec uml.association.add` a class with a class, then `diagram.connect` its id on `Goals`: refused, "draws an
     association only when each of its ends is an actor or a use case".
 
-- The line of an include (UC-35). The fast way: `uml.use-case.add` `Reserve a book`, `Find a copy`, `Look up a shelf` and
+- The line of an include (UC-36). The fast way: `uml.use-case.add` `Reserve a book`, `Find a copy`, `Look up a shelf` and
   `Check availability` in one package and `uml.actor.add` `Member`, then `diagram.add` a use case diagram `Goals` and
   `diagram.place` the five 300 apart and a note (`diagram.note`).
   - Click `workspace.tools.relationship-kinds` and `workspace.relate.include`. Press on `Reserve a book`, hold over `Find
@@ -892,11 +921,52 @@ package.
     is under Use cases offered at once, and a click on it selects it.
   - Move: pick `Shop` in Owner, then drag the row back onto `Services`; a second `Kiosk`, a class, in `Shop` has the
     move refused with its name. `uml.component.list` gives the same id, description and use cases each time.
-  - Drag the row onto a use case diagram and onto a structure diagram: "A diagram of this kind does not show Kiosk."
+  - Drag the row onto a structure diagram: "A diagram of this kind does not show Kiosk." On a use case diagram it
+    stands as a system boundary (UC-35).
   - `$V exec diagram.add '{"kind":"uml.use-case","element":"<Kiosk>","name":"Kiosk goals"}'`, then Delete on the row:
     the question names `Scan the book` and the diagram; take it, and `Lend a book` is there without the subject. Undo
     brings all back under the same ids. Save, close and reopen: `uml.component.list` is the same.
   - The offscreen screen `workspace-component-properties` shows the rows and Properties, in light and `dark`.
+- System boundaries (UC-35): the package `Services` with the class `Desk` (two attributes, an operation and a nested class
+  `Drawer`), the component `Member services`, an interface `Payable`, the actor `Member` and three use cases, a structure
+  diagram `Classes` with the card of `Desk`, and the use case diagrams `Lending` and `Returns`.
+  - Put two use cases and `Member` on `Lending`, then drag `Desk` (`workspace.explorer.row.<Desk>`) onto it: a rectangle
+    of 480 by 400 (`workspace.canvas.node.<node>`, its name the same id with `.name`) with «class» and `Desk` at its upper
+    left, behind all three, and the canvas shows through. `Member services` beside it says «component». Drag `Desk`
+    again from a place where its boundary is out of sight: "Already on this diagram", and it is in sight and selected.
+  - Two boundaries one in the other, the inner one placed first, then the other way round, the outer one with a light
+    fill, then a dark one: the inner one is in sight with its name in both appearances, and a click, a right click, a drag
+    and Delete inside it take it and not the one around it. Resize the inner one until it is the larger: it goes behind
+    while the button is down, and undo brings it back.
+  - Drag `Payable` and `Services` there: each is refused with its name.
+  - Press each use case and drag it, double click one and rename it: the use case answers, not the boundary. Click the
+    empty inside: Properties shows the class. With `workspace.tools.actor`, `.use-case` and `.note` click inside: each is
+    put down there. Drag the third use case's row inside. Link the note with a use case inside: the dashed line is in
+    sight over the boundary.
+  - With `workspace.tools.relationship` drag from `Member` to a use case inside, once with `Member` beside the boundary
+    and once in it: the line is drawn over the boundary, also over a fill, and a click on it inside selects it. While the
+    pointer is over the empty inside the hint says "Drop the line on a use case" and the boundary has no frame; let go
+    there, nothing is made. A press on the empty inside with the tool does nothing. Give the diagram right-angled lines:
+    the line still runs through the boundary. Drag the line's end onto the boundary: it stays where it was. A selected
+    boundary has no `workspace.canvas.adorn.connect`.
+  - Resize by each handle, to the smallest and to a wide one. `$V exec diagram.get` of `Returns` and `Classes` is as before.
+    Add attributes, operations, a stereotype and a nested class to `Desk`, and rename it: the boundary has the same place
+    and size with the new name, and the card on `Classes` grows.
+  - Double click the boundary and F2: the name opens where it stands. An empty name and `member services` are refused
+    under the field. A new one shows in Models, in Properties, on every diagram and under a use case's Subjects.
+  - Scroll until only the empty inside of a boundary is in sight, its name above the canvas, left of it, and under the
+    minimap, and double click there; then the same with F2, also with the boundary off the canvas:
+    `workspace.canvas.rename` is in sight and clear, and the diagram moved no further than that took. With the name in
+    sight it does not move. Make the boundary wider and higher than the canvas and do it from its middle: the start of
+    the name and the caret show. Type past the edge, press Home and End: the caret stays in sight. Scroll away with the
+    name open: nothing of it is drawn over Models or Properties; type a letter: it is back. The same once with an actor,
+    a use case, a class's card and an ER table.
+  - In Appearance set fill, border, width and text: this boundary alone changes, and an actor in it is read on a light
+    and on a dark fill.
+  - Delete takes it off `Lending` alone with everything in it left. Shift+Delete says how many diagrams show it; undo
+    brings all back. Move `Desk` to another package: its boundaries stand. Save, close and reopen: the same pictures.
+  - Right click it, press Tab and the arrows over it: no row, compartment, nested class or relationship is offered.
+  - The offscreen screen `workspace-system-boundaries` shows two boundaries, one with a fill and one under two lines.
 
 ## Gotchas
 

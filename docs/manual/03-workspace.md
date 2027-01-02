@@ -108,8 +108,8 @@ counts them.
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships), **UML structure diagram**
    (classes, packages and the relationships between them) and **UML use case diagram** (actors,
-   goals and system boundaries; for now it shows actors, use cases, the associations and includes between
-   them and notes). Choose a card, with a click or the arrow keys, and **Continue** (or press Enter, or
+   goals and system boundaries; for now it shows actors, use cases, the associations and includes
+   between them, classes, components and notes). Choose a card, with a click or the arrow keys, and **Continue** (or press Enter, or
    double-click the card). Where the window is
    too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
@@ -245,8 +245,10 @@ among the classes, with an icon of its own, and opens onto the use cases it owns
 package, or **+** with something of the package selected, adds *Component 1*, or the next free number, its name
 ready to type. A component shares the names of the package's classes, so it needs another name than each of them
 and than the other components there. F2 renames it, and Delete deletes it with the use cases it owns. Drag its
-row onto a package to move it there, or onto a class to move it into that class's package. No diagram shows a
-component yet. See [Components](05-uml-class-model.md#components).
+row onto a package to move it there, or onto a class to move it into that class's package. Drag it onto a UML use
+case diagram to show the component there as a system boundary, as you can with a class, see
+[System boundaries on a use case diagram](05-uml-class-model.md#system-boundaries-on-a-use-case-diagram). See also
+[Components](05-uml-class-model.md#components).
 
 <!-- picture: workspace-component-properties light | Models with the package Services open, in it the component Kiosk with the use case it owns; Kiosk selected, its Properties on the right: Description, Name, Owner, Owned use cases and Use cases offered -->
 
@@ -349,7 +351,7 @@ version the field is read only.
 border width, and for lines their colour, width and routing (straight, right-angled or curved). An
 actor's figure takes the border colour and width for its lines, the fill for its head and the text
 colour for its name. A use case takes them as a box does: the border for its curve, the fill inside it
-and the text colour for its name.
+and the text colour for its name. A system boundary has no fill until you give it one.
 
 ## Selecting and the canvas
 
@@ -376,7 +378,9 @@ and the text colour for its name.
   else: answer it or press Escape first.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
-- Double-click a box's name to rename it in place, or select the box and press F2. A name that is
+- Double-click a box's name to rename it in place, or select the box and press F2. When the name is out of
+  view, or behind the minimap or the toolbar, the diagram moves just as far as it takes to show it. Scroll or
+  zoom while the name is open, and the diagram stays where you put it until you type on. A name that is
   refused stays open, with the reason under it; Escape brings the old name back.
 - A name, a note's text or a class's member that you are still typing on a diagram ends when the diagram
   stops being shown. That happens when another diagram, a skill, a tab with **Effective contents** or a

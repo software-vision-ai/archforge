@@ -727,8 +727,8 @@ fn a_hidden_line_takes_no_place_at_its_boxes() {
     let rect = |n| grid::bounds_of(st, n);
     assert!(archforge_diagram::route::spreads(st, d, |_| false, rect).contains_key(&e));
     assert!(!archforge_diagram::route::spreads(st, d, |x| x == e, rect).contains_key(&e), "no place for a hidden line");
-    let drawn = Grid::build_by(st, d, |_| false, |_| LineRole::Own, rect);
-    let hiding = Grid::build_by(st, d, |_| false, |x| if x == e { LineRole::Hidden } else { LineRole::Own }, rect);
+    let drawn = Grid::build_by(st, d, |_| Depth::Front, |_| LineRole::Own, rect);
+    let hiding = Grid::build_by(st, d, |_| Depth::Front, |x| if x == e { LineRole::Hidden } else { LineRole::Own }, rect);
     let all = Rect::new(-5000.0, -5000.0, 10_000.0, 10_000.0);
     assert!(drawn.visible(all).edges.contains(&e) && !hiding.visible(all).edges.contains(&e));
     assert_eq!((hiding.len().0, hiding.len().1 + 1), drawn.len(), "its line alone left out");
@@ -1226,4 +1226,106 @@ fn a_diagram_two_type_tags_list_is_a_problem_until_its_type_is_set() {
     types::set(&mut st, diagram, Some("object")).unwrap();
     assert_eq!(rules::problems(&st), Vec::<String>::new());
     assert_eq!(types::type_of(&st, diagram, &["class", "package", "object"]), Some("object"));
+}
+
+#[test]
+fn a_figure_on_the_ground_lies_under_every_other_and_under_the_lines() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    let c = id(s.doc(), m.c);
+    let c =
+        run(&mut s, "diagram.place", json!({ "diagram": sm.diagram, "element": c, "x": 50, "y": 50, "width": 600, "height": 400, "parent": sm.b }));
+    let on_c =
+        run(&mut s, "diagram.note", json!({ "diagram": sm.diagram, "text": "in", "x": 500, "y": 350, "width": 40, "height": 40, "parent": c }));
+    let st = s.doc();
+    let [d, a, b, c, on_c, note, edge, anchor] = [&sm.diagram, &sm.a, &sm.b, &c, &on_c, &sm.note, &sm.edge, &sm.anchor].map(|uuid| obj(st, uuid));
+    let of_c = |depth| move |n| if n == c { depth } else { Depth::Front };
+    let order = |depth| grid::drawing_order(st, d, of_c(depth), |n| grid::bounds_of(st, n)).into_iter().map(|(n, ..)| n).collect::<Vec<_>>();
+    assert_eq!(order(Depth::Front), [a, b, c, on_c, note]);
+    assert_eq!(order(Depth::Behind), [a, b, c, on_c, note], "a nested figure stays over the one that holds it");
+    assert_eq!(order(Depth::Ground), [c, a, b, on_c, note]);
+
+    let [front, ground] = [Depth::Front, Depth::Ground].map(|depth| Grid::build_with(st, d, of_c(depth)));
+    assert_eq!((ground.depth(c), ground.depth(a)), (Depth::Ground, Depth::Front));
+    for (line, at) in [(edge, "the line of a relationship"), (anchor, "the line of a note")] {
+        let (x, y) = grid::middle_of(ground.line(line).unwrap());
+        assert_eq!((front.hit(x, y), ground.hit(x, y)), (Some(Hit::Node(c)), Some(Hit::Edge(line))), "{at}");
+    }
+    for (n, x, y) in [(a, 110.0, 110.0), (b, 410.0, 110.0), (on_c, 510.0, 360.0), (note, 110.0, 310.0), (c, 300.0, 60.0), (c, 640.0, 440.0)] {
+        assert_eq!(ground.hit(x, y), Some(Hit::Node(n)), "{x}, {y}");
+    }
+    assert_eq!(front.hit(110.0, 110.0), Some(Hit::Node(c)), "in front it takes them all");
+    assert_eq!(ground.hit_keeping(300.0, 60.0, |n| n != c), None);
+}
+
+#[test]
+fn of_figures_on_the_ground_the_larger_lies_under_the_smaller() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    let c = id(s.doc(), m.c);
+    let c = run(&mut s, "diagram.place", json!({ "diagram": sm.diagram, "element": c, "x": 0, "y": 0, "width": 30, "height": 20 }));
+    let mut sized = |sizes: [(&String, u32, u32); 3]| {
+        for (node, width, height) in sizes {
+            run(&mut s, "diagram.resize", json!({ "node": node, "width": width, "height": height }));
+            let at = grid::bounds_of(s.doc(), obj(s.doc(), node));
+            run(&mut s, "diagram.move", json!({ "nodes": [node], "dx": -at.x, "dy": -at.y }));
+        }
+        let st = s.doc();
+        let [d, a, b, c, note] = [&sm.diagram, &sm.a, &sm.b, &c, &sm.note].map(|uuid| obj(st, uuid));
+        let named = |n: Obj| [(a, "a"), (b, "b"), (c, "c"), (note, "note")].into_iter().find(|(o, _)| *o == n).unwrap().1;
+        [Depth::Ground, Depth::Behind, Depth::Front].map(|depth| {
+            let grid = Grid::build_with(st, d, |n| if n == note { Depth::Front } else { depth });
+            let over_all = match grid.hit(10.0, 10.0) {
+                Some(Hit::Node(n)) => named(n),
+                other => panic!("{other:?}"),
+            };
+            (grid.nodes().map(|(n, _)| named(n)).collect::<Vec<_>>().join(" "), over_all)
+        })
+    };
+    let [a, b, c] = [&sm.a, &sm.b, &c];
+    for (sizes, order, hit) in [
+        ([(a, 100, 100), (b, 300, 200), (c, 200, 200)], "b c a note", "a"),
+        ([(a, 300, 200), (b, 200, 200), (c, 100, 100)], "a b c note", "c"),
+        ([(a, 100, 100), (b, 100, 100), (c, 100, 100)], "a b c note", "c"),
+        ([(a, 100, 200), (b, 200, 100), (c, 300, 200)], "c a b note", "b"),
+        ([(a, 20, 900), (b, 120, 140), (c, 900, 20)], "a c b note", "b"),
+    ] {
+        let [ground, behind, front] = sized(sizes);
+        assert_eq!(ground, (order.to_string(), hit), "{sizes:?}");
+        assert_eq!(behind, ("a b c note".to_string(), "c"), "{sizes:?}: behind the others the order placed stands");
+        assert_eq!(front, ("a b note c".to_string(), "c"), "{sizes:?}: and in front");
+    }
+}
+
+#[test]
+fn a_figure_nested_on_the_ground_and_as_large_as_its_holder_lies_over_it() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    let c = id(s.doc(), m.c);
+    let placed = |parent: &String, width: u32| json!({ "diagram": sm.diagram, "element": c, "x": 100, "y": 100, "width": width, "height": 100, "parent": parent });
+    let c = run(&mut s, "diagram.place", placed(&sm.a, 200));
+    run(&mut s, "diagram.resize", json!({ "node": sm.a, "width": 200, "height": 100 }));
+    for (width, over) in [(200, &c), (260, &sm.a), (140, &c)] {
+        run(&mut s, "diagram.resize", json!({ "node": c, "width": width, "height": 100 }));
+        let st = s.doc();
+        let grid = Grid::build_with(st, obj(st, &sm.diagram), |_| Depth::Ground);
+        assert_eq!(grid.hit(110.0, 110.0), Some(Hit::Node(obj(st, over))), "{width} wide");
+    }
+}
+
+#[test]
+fn a_line_that_avoids_figures_crosses_one_on_the_ground() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    let c = id(s.doc(), m.c);
+    let c = run(&mut s, "diagram.place", json!({ "diagram": sm.diagram, "element": c, "x": 300, "y": 0, "width": 60, "height": 600 }));
+    run(&mut s, "diagram.style", json!({ "ids": [sm.diagram], "routing": "right-angled", "avoid": true }));
+    let st = s.doc();
+    let [d, c, edge] = [&sm.diagram, &c, &sm.edge].map(|uuid| obj(st, uuid));
+    let crossed = |depth| {
+        let grid = Grid::build_with(st, d, |n| if n == c { depth } else { Depth::Front });
+        let (line, over) = (grid.line(edge).unwrap().to_vec(), grid::bounds_of(st, c));
+        line.windows(2).any(|s| over.intersects(&Rect::new(s[0].0.min(s[1].0), s[0].1.min(s[1].1), (s[0].0 - s[1].0).abs(), (s[0].1 - s[1].1).abs())))
+    };
+    assert_eq!([Depth::Front, Depth::Behind, Depth::Ground].map(crossed), [false, false, true]);
 }

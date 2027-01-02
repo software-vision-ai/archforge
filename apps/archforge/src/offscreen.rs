@@ -91,6 +91,7 @@ screens! {
     "workspace-use-cases" => WorkspaceUseCases,
     "workspace-use-case-new-inside" => WorkspaceUseCaseNewInside,
     "workspace-use-case-figures" => WorkspaceUseCaseFigures,
+    "workspace-system-boundaries" => WorkspaceSystemBoundaries,
     "workspace-use-case-owners" => WorkspaceUseCaseOwners,
     "workspace-move-use-case" => WorkspaceMoveUseCase,
     "workspace-cannot-move-use-case" => WorkspaceCannotMoveUseCase,

@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{Obj, Store, Value};
@@ -75,6 +76,14 @@ pub enum Hit {
 pub struct Visible {
     pub nodes: Vec<Obj>,
     pub edges: Vec<Obj>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Depth {
+    Ground,
+    Behind,
+    #[default]
+    Front,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -299,6 +308,7 @@ pub fn note_link(source: &Outline, target: &Outline) -> [(f64, f64); 2] {
 
 struct NodeItem {
     obj: Obj,
+    depth: Depth,
     rect: Rect,
     outline: Outline,
 }
@@ -412,31 +422,38 @@ pub fn drawn_nodes<'a, V: DiagramView>(store: &'a Store, view: &'a V, d: Obj) ->
     tops.into_iter().filter_map(|v| v.as_ref()).flat_map(move |top| node_tree(store, top)).map(move |n| (n, drawn_bounds(store, view, n)))
 }
 
-pub fn drawing_order(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Vec<Obj> {
-    let (mut back, front): (Vec<Obj>, Vec<Obj>) =
-        store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).partition(|n| behind(*n));
-    back.extend(front);
-    back
+pub fn larger_first(a: &Rect, b: &Rect) -> Ordering {
+    (b.width * b.height).total_cmp(&(a.width * a.height))
+}
+
+pub fn drawing_order(store: &Store, diagram: Obj, depth: impl Fn(Obj) -> Depth, bounds: impl Fn(Obj) -> Rect) -> Vec<(Obj, Depth, Rect)> {
+    let mut tops: Vec<Obj> = store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).collect();
+    tops.sort_by_cached_key(|n| depth(*n));
+    let all = tops.into_iter().flat_map(|top| node_tree(store, top)).map(|n| (n, depth(n), bounds(n)));
+    let (mut all, others): (Vec<_>, Vec<_>) = all.partition(|(_, depth, _)| *depth == Depth::Ground);
+    all.sort_by(|(_, _, a), (_, _, b)| larger_first(a, b));
+    all.extend(others);
+    all
 }
 
 impl Grid {
     pub fn build(store: &Store, diagram: Obj) -> Grid {
-        Grid::build_with(store, diagram, |_| false)
+        Grid::build_with(store, diagram, |_| Depth::Front)
     }
 
-    pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Grid {
-        Grid::build_by(store, diagram, behind, |_| LineRole::Own, |n| bounds_of(store, n))
+    pub fn build_with(store: &Store, diagram: Obj, depth: impl Fn(Obj) -> Depth) -> Grid {
+        Grid::build_by(store, diagram, depth, |_| LineRole::Own, |n| bounds_of(store, n))
     }
 
-    pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, role: impl Fn(Obj) -> LineRole, bounds: impl Fn(Obj) -> Rect) -> Grid {
-        Grid::build_outlined(store, diagram, behind, role, bounds, |_, _| None)
+    pub fn build_by(store: &Store, diagram: Obj, depth: impl Fn(Obj) -> Depth, role: impl Fn(Obj) -> LineRole, bounds: impl Fn(Obj) -> Rect) -> Grid {
+        Grid::build_outlined(store, diagram, depth, role, bounds, |_, _| None)
     }
 
     pub fn build_drawn(store: &Store, view: &ProjectView, diagram: Obj) -> Grid {
         Grid::build_outlined(
             store,
             diagram,
-            |n| view.node_drawn_behind(store, n),
+            |n| view.node_depth(store, n),
             |e| view.line_role(store, e),
             |n| drawn_bounds(store, view, n),
             |n, at| view.node_outline(store, n, at),
@@ -446,7 +463,7 @@ impl Grid {
     fn build_outlined(
         store: &Store,
         diagram: Obj,
-        behind: impl Fn(Obj) -> bool,
+        depth: impl Fn(Obj) -> Depth,
         role: impl Fn(Obj) -> LineRole,
         bounds: impl Fn(Obj) -> Rect,
         outline: impl Fn(Obj, &Rect) -> Option<Outline>,
@@ -454,16 +471,13 @@ impl Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
-        for top in drawing_order(store, diagram, behind) {
-            for n in node_tree(store, top) {
-                let rect = bounds(n);
-                let i = nodes.len();
-                index_of.insert(n, i);
-                for c in rect.node_cells() {
-                    node_cells.entry(c).or_default().push(i);
-                }
-                nodes.push(NodeItem { obj: n, rect, outline: outline(n, &rect).unwrap_or(Outline::whole(rect)) });
+        for (n, depth, rect) in drawing_order(store, diagram, depth, &bounds) {
+            let i = nodes.len();
+            index_of.insert(n, i);
+            for c in rect.node_cells() {
+                node_cells.entry(c).or_default().push(i);
             }
+            nodes.push(NodeItem { obj: n, depth, rect, outline: outline(n, &rect).unwrap_or(Outline::whole(rect)) });
         }
         let mut edges = Vec::new();
         let mut edge_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
@@ -506,7 +520,8 @@ impl Grid {
                     .collect();
                 let way = crate::route::way_of(store, e);
                 let boxes: Vec<Rect> = if way == crate::Way::Avoiding {
-                    nodes.iter().filter(|n| Some(n.obj) != source && Some(n.obj) != target).map(|n| n.rect).collect()
+                    let around = |n: &&NodeItem| n.depth != Depth::Ground && Some(n.obj) != source && Some(n.obj) != target;
+                    nodes.iter().filter(around).map(|n| n.rect).collect()
                 } else {
                     Vec::new()
                 };
@@ -568,6 +583,10 @@ impl Grid {
 
     pub fn rect(&self, n: Obj) -> Option<Rect> {
         self.item(n).map(|item| item.rect)
+    }
+
+    pub fn depth(&self, n: Obj) -> Depth {
+        self.item(n).map(|item| item.depth).unwrap_or_default()
     }
 
     pub fn outline(&self, n: Obj) -> Option<&Outline> {
@@ -646,9 +665,10 @@ impl Grid {
         }
         let here = || self.node_cells.get(&(cell(x), cell(y))).into_iter().flatten().filter_map(|i| Some((i, self.nodes.get(*i)?)));
         let topmost = |holds: &dyn Fn(&NodeItem) -> bool| here().filter(|(_, n)| holds(n) && keep(n.obj)).max_by_key(|(i, _)| *i).map(|(_, n)| n.obj);
-        topmost(&|n| n.outline.contains(x, y))
+        topmost(&|n| n.depth != Depth::Ground && n.outline.contains(x, y))
             .map(Hit::Node)
             .or_else(|| self.hit_edge(x, y, |_| true).map(Hit::Edge))
+            .or_else(|| topmost(&|n| n.depth == Depth::Ground && n.outline.contains(x, y)).map(Hit::Node))
             .or_else(|| topmost(&|n| n.reaches(x, y)).map(Hit::Node))
     }
 

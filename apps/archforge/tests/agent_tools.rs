@@ -156,7 +156,7 @@ fn the_manual_names_what_a_use_case_diagram_is_of() {
 
 fn words_of(class: &str) -> String {
     let spaced: String = class.chars().flat_map(|c| [c.is_ascii_uppercase().then_some(' '), Some(c.to_ascii_lowercase())]).flatten().collect();
-    format!("{}s", spaced.trim_start())
+    format!("{}{}", spaced.trim_start(), if spaced.ends_with('s') { "es" } else { "s" })
 }
 
 fn listed<'a>(text: &'a str, before: &str, after: &str) -> std::collections::BTreeSet<&'a str> {
@@ -185,7 +185,8 @@ fn every_text_names_just_what_a_use_case_diagram_shows() {
         let init = archforge_mcp::handle(br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, &none, &catalog).unwrap();
         let text = init["result"]["instructions"].as_str().unwrap();
         assert_eq!(listed(text, "and shows only ", &format!(", which {place} puts on it")), elements, "compact {compact}");
-        assert!(text.contains(&format!("puts on it, {lines}, which {connect} draws, and notes")), "compact {compact}: {lines}");
+        let associations = format!("the {} between its actors and use cases", drawn.join(" and "));
+        assert!(text.contains(&format!("puts on it, {associations}, which {connect} draws, and notes")), "compact {compact}: {associations}");
     }
     let all_shown: std::collections::BTreeSet<&str> = elements.iter().copied().chain(lines.split(" and ")).chain(["notes"]).collect();
     for (chapter, text, before, after) in [
@@ -438,6 +439,7 @@ fn an_agent_places_actors_and_use_cases_on_use_case_diagrams() {
     let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
     let buyer = id("uml_actor_add", json!({ "package": sales, "name": "Buyer" }));
     let class = id("uml_class_add", json!({ "package": sales, "name": "Order" }));
+    let interface = id("uml_interface_add", json!({ "package": sales, "name": "Payable" }));
     let [buy, pay] = [(&json!(sales), "Buy"), (&class, "Pay")].map(|(owner, name)| id("uml_use_case_add", json!({ "owner": owner, "name": name })));
     let goals =
         ["Goals", "Returns"].map(|name| id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": sales, "name": name })));
@@ -459,7 +461,7 @@ fn an_agent_places_actors_and_use_cases_on_use_case_diagrams() {
         (&tables, &buy, "an er diagram does not show a use case"),
         (&goals[0], &buyer, "the diagram shows this element already"),
         (&goals[0], &pay, "the diagram shows this element already"),
-        (&goals[0], &class, "a uml.use-case diagram does not show a class"),
+        (&goals[0], &interface, "a uml.use-case diagram does not show an interface"),
     ] {
         let refused = asked("diagram_place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 })).unwrap_err();
         assert!(refused.contains(why), "{why}: {refused}");
@@ -472,6 +474,44 @@ fn an_agent_places_actors_and_use_cases_on_use_case_diagrams() {
     assert_eq!(node(&goals[1]), there, "off one diagram alone");
     assert_eq!(asked("uml_actor_list", json!({})).unwrap()["actors"][0]["id"], buyer, "and still in the model");
     assert_eq!(asked("uml_use_case_list", json!({ "owner": class })).unwrap()["use_cases"][0]["id"], pay, "and so is the use case");
+}
+
+#[test]
+fn an_agent_places_classes_and_components_as_system_boundaries() {
+    let (session, sales, overview, ..) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let asked = |name: &str, args: Value| -> Result<Value, String> {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        let reply = archforge_mcp::handle(line.to_string().as_bytes(), &agent, &catalog).unwrap();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
+    let desk = id("uml_class_add", json!({ "package": sales, "name": "Desk" }));
+    let drawer = id("uml_nested_add", json!({ "owner": desk, "kind": "class", "name": "Drawer" }));
+    let till = id("uml_component_add", json!({ "package": sales, "name": "Till" }));
+    let goals = id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": sales, "name": "Goals" }));
+    let card = id("diagram_place", json!({ "diagram": overview, "element": desk, "x": 0, "y": 600 }));
+    let shown = |d: &Value, node: &Value| {
+        let nodes = asked("diagram_get", json!({ "diagram": d })).unwrap()["nodes"].clone();
+        nodes.as_array().unwrap().iter().find(|n| n["id"] == *node).cloned().unwrap()
+    };
+    for (element, title) in [(&desk, "Desk"), (&drawer, "Drawer"), (&till, "Till")] {
+        let node = id("diagram_place", json!({ "diagram": goals, "element": element, "x": 40, "y": 60 }));
+        let is = shown(&goals, &node);
+        assert_eq!((&is["element"], &is["title"], &is["width"], &is["height"]), (element, &json!(title), &json!(480.0), &json!(400.0)), "{is}");
+        let refused = asked("diagram_place", json!({ "diagram": goals, "element": element, "x": 0, "y": 0 })).unwrap_err();
+        assert!(refused.contains("the diagram shows this element already"), "{refused}");
+    }
+    let on_overview = shown(&json!(overview), &card);
+    for n in 0..8 {
+        id("uml_attribute_add", json!({ "class": desk, "name": format!("shelf{n}") }));
+    }
+    let nodes = asked("diagram_get", json!({ "diagram": goals })).unwrap()["nodes"].clone();
+    assert!(nodes.as_array().unwrap().iter().all(|n| (&n["width"], &n["height"]) == (&json!(480.0), &json!(400.0))), "{nodes}");
+    assert!(shown(&json!(overview), &card)["height"].as_f64() > on_overview["height"].as_f64(), "the card fits its rows");
 }
 
 #[test]
@@ -500,7 +540,7 @@ fn an_agent_makes_lists_moves_and_removes_a_component() {
         asked("uml_use_case_subject_add", json!({ "use_case": goal, "subject": till })).unwrap();
     }
     asked("element_describe", json!({ "element": till, "text": "Takes money." })).unwrap();
-    let goals = id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": till, "name": "Goals" }));
+    id("diagram_add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": till, "name": "Goals" }));
     let listed = |package: &Value| asked("uml_component_list", json!({ "package": package })).unwrap()["components"].clone();
     let component = |name: &str, package: &Value, path: [&str; 2]| {
         let goal = |id: &Value, name: &str| json!({ "id": id, "name": name });
@@ -527,7 +567,6 @@ fn an_agent_makes_lists_moves_and_removes_a_component() {
         ("uml_object_add", json!({ "package": sales, "classifiers": [till] }), "is a component"),
         ("uml_association_add", json!({ "from": class, "to": till }), "is a component"),
         ("diagram_place", json!({ "diagram": overview, "element": till, "x": 0, "y": 0 }), "a uml.structure diagram does not show a component"),
-        ("diagram_place", json!({ "diagram": goals, "element": till, "x": 0, "y": 0 }), "a uml.use-case diagram does not show a component"),
     ] {
         let refused = asked(tool, args).unwrap_err();
         assert!(refused.contains(why), "{tool}: {refused}");

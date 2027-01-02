@@ -105,7 +105,7 @@ use std::sync::Arc;
 
 use archforge_diagram::figure::{Card, Line, stick};
 use archforge_diagram::grid::Outline;
-use archforge_diagram::{LineRole, Notation, ProjectView, Rect, Routing};
+use archforge_diagram::{Depth, LineRole, Notation, ProjectView, Rect, Routing};
 use archforge_mof::{ClassId, MetaError, Obj, Store, Universe};
 
 pub use generated::classes::*;
@@ -153,7 +153,9 @@ pub const OBJECT_SPARE: f32 = 1.25;
 pub const ACTOR_SIZE: (f64, f64) = (172.0, 107.0);
 pub const USE_CASE_SIZE: (f64, f64) = (240.0, 92.0);
 
-pub const USE_CASE_FIGURES: [ClassId; 2] = [ACTOR, USE_CASE];
+pub const BOUNDARY_SIZE: (f64, f64) = (480.0, 400.0);
+
+pub const USE_CASE_FIGURES: [ClassId; 4] = [ACTOR, USE_CASE, CLASS, COMPONENT];
 
 pub struct UmlNotation;
 
@@ -216,7 +218,7 @@ impl Notation for UmlNotation {
 
     fn may_show(&self, store: &Store, diagram: Obj, element: Obj) -> bool {
         if contexts::is_use_case_diagram(store, diagram) {
-            return store.class_of(element).is_ok_and(|class| self.shows(USE_CASE_DIAGRAM, class)) && constraints::in_model(store, element);
+            return store.class_of(element).is_ok_and(|class| self.shows(USE_CASE_DIAGRAM, class)) && contexts::held(store, element);
         }
         if !defaults::is_structure(store, diagram) {
             return false;
@@ -260,6 +262,9 @@ impl Notation for UmlNotation {
         }
         if links::is_nary(store, element) {
             return nary::DIAMOND_SIZE;
+        }
+        if figures::is_boundary(store, element, diagram) {
+            return BOUNDARY_SIZE;
         }
         store
             .class_of(element)
@@ -331,8 +336,8 @@ impl Notation for UmlNotation {
         figures::line_on(store, element, diagram, row_lines)
     }
 
-    fn nested_in(&self, store: &Store, element: Obj) -> Option<Obj> {
-        nesting::classifier_owner(store, element)
+    fn nested_in(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Obj> {
+        nesting::classifier_owner(store, element).filter(|_| !figures::is_boundary(store, element, diagram))
     }
 
     fn slot_text(&self, store: &Store, element: Obj, slot: &str) -> String {
@@ -362,8 +367,14 @@ impl Notation for UmlNotation {
         })
     }
 
-    fn drawn_behind(&self, store: &Store, element: Obj) -> bool {
-        store.class_of(element).ok() == Some(PACKAGE)
+    fn depth(&self, store: &Store, element: Obj, diagram: Obj) -> Depth {
+        if figures::is_boundary(store, element, diagram) {
+            Depth::Ground
+        } else if store.class_of(element).ok() == Some(PACKAGE) {
+            Depth::Behind
+        } else {
+            Depth::Front
+        }
     }
 
     fn is_label(&self, store: &Store, element: Obj) -> bool {
@@ -477,6 +488,8 @@ pub const WORDS: &[&str] = &[
     "Constraint · not evaluated",
     "«stereotype»",
     "«metaclass»",
+    "«class»",
+    "«component»",
     "N-ary association",
     "Link",
     "{keywords} · {package}",

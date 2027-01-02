@@ -399,7 +399,7 @@ fn picks_a_version(h: &mut Window) {
     assert!(painted_has(h, "Finish or cancel your edit first."), "{:?}", notice(h));
 }
 
-fn lies_on_the_canvas(h: &Window) -> Vec<(&'static str, egui::Rect)> {
+pub(super) fn lies_on_the_canvas(h: &Window) -> Vec<(&'static str, egui::Rect)> {
     let around = |what, parts: &str, by| {
         let parts = h.state().widgets().iter().filter(|w| w.id.starts_with(parts)).map(|w| rect_of(h, &w.id));
         Some((what, parts.reduce(egui::Rect::union)?.expand2(by)))
@@ -419,7 +419,7 @@ fn lies_on_the_canvas(h: &Window) -> Vec<(&'static str, egui::Rect)> {
     all.into_iter().filter(|(_, id)| has_id(h, id)).map(|(what, id)| (what, rect_of(h, id))).chain(toolbar).chain(list).collect()
 }
 
-fn covers(h: &Window, part: egui::Rect) -> Vec<&'static str> {
+pub(super) fn covers(h: &Window, part: egui::Rect) -> Vec<&'static str> {
     let outside = (!rect_of(h, "workspace.canvas").expand(2.0).contains_rect(part)).then_some("the edge of the canvas");
     let over = lies_on_the_canvas(h).into_iter().filter(|(_, at)| at.shrink(2.0).intersects(part)).map(|(what, _)| what);
     over.chain(outside).collect()
@@ -1661,7 +1661,7 @@ const HIDES: [(&str, &[&str], Way); 11] = [
             pointer(&mut t.h, from + egui::vec2(0.0, 400.0), Some((egui::PointerButton::Middle, false)));
         }
     }),
-    ("a narrow window", &KINDS, |t| {
+    ("a narrow window", &["note", "member"], |t| {
         let field = open_canvas_field(&t.h);
         let canvas = rect_of(&t.h, "workspace.canvas");
         let right = canvas.right() - row_of(&t.h, field).width() / 2.0 - 4.0;

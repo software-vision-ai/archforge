@@ -1091,14 +1091,14 @@ fn an_association_with_a_component_is_drawn_by_no_hand() {
         open(&mut h, &d);
         h.state_mut().explorer.expanded.insert(id(&made["Kiosk"]));
         h.run();
-        let (spot, before) = (rect_of(&h, "workspace.canvas").min + vec2(470.0, 60.0), rows_now(&h));
+        let middle = rect_of(&h, "workspace.canvas").center();
         for other in ["Kiosk", "Desk"] {
             let from = rect_of(&h, &row(&made[other])).center();
-            drag(&mut h, from, spot);
-            assert!(notice(&h).is_some(), "{theme:?}: {other} has no figure here");
-            assert_eq!(rows_now(&h), before, "{theme:?}: {other}");
+            drag(&mut h, from, middle);
+            assert_eq!((notice(&h), undo_label(&h).as_deref()), (None, Some("Place system boundary")), "{theme:?}: {other}");
+            assert_eq!(edges(&mut h, &d).len(), 0, "{theme:?}: {other} stands as a boundary, where no line ends");
         }
-        let from = rect_of(&h, &row(&made["Pay"])).center();
+        let (from, spot) = (rect_of(&h, &row(&made["Pay"])).center(), rect_of(&h, "workspace.canvas").min + vec2(470.0, 60.0));
         drag(&mut h, from, spot);
         assert_eq!(edges(&mut h, &d).len(), 1, "{theme:?}: Pay brings its line to Member, and none to Kiosk");
         assert_eq!(agent(&mut h, "diagram.connect-all", json!({ "diagram": d }))["added"], json!(0), "{theme:?}");

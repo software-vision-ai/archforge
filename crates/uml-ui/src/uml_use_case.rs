@@ -189,10 +189,11 @@ impl DiagramKind for UmlUseCaseKind {
             return;
         }
         let notation = archforge_uml::UmlNotation;
-        let lines: Vec<Obj> = archforge_uml::relations::relationships_of(store, shown)
-            .into_iter()
-            .filter(|l| store.class_of(*l).is_ok_and(|class| notation.connects(self.kind(), class)))
-            .collect();
+        let drawn = |l: &Obj| {
+            let connects = store.class_of(*l).is_ok_and(|class| notation.connects(self.kind(), class));
+            connects && notation.line_problem(store, self.kind(), *l).is_none()
+        };
+        let lines: Vec<Obj> = archforge_uml::relations::relationships_of(store, shown).into_iter().filter(drawn).collect();
         archforge_shell_api::editing::place_with_lines_cx(cx, d, shown, at, None, &lines, &notation, &figure.place_step());
     }
 

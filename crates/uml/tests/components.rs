@@ -549,14 +549,12 @@ fn a_use_case_leaves_a_components_own_contents_and_comes_back_as_owned() {
 }
 
 #[test]
-fn no_diagram_shows_a_component_yet_and_one_of_use_cases_is_of_it() {
+fn a_structure_diagram_shows_no_component_and_one_of_use_cases_is_of_it() {
     let (mut s, f) = shown();
     let classes = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": f.services, "name": "Classes" }));
-    for (diagram, kind) in [(&classes, STRUCTURE_DIAGRAM), (&f.diagram, USE_CASE_DIAGRAM)] {
-        let refused = refusal(&mut s, "diagram.place", json!({ "diagram": diagram, "element": f.kiosk }));
-        assert_eq!(refused.reason, Some(Reason::NotShown { name: "Kiosk".into() }));
-        assert_eq!(refused.message, format!("a {kind} diagram does not show a component"));
-    }
+    let refused = refusal(&mut s, "diagram.place", json!({ "diagram": classes, "element": f.kiosk }));
+    assert_eq!(refused.reason, Some(Reason::NotShown { name: "Kiosk".into() }));
+    assert_eq!(refused.message, "a uml.structure diagram does not show a component");
     let refused = refusal(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": f.kiosk, "name": "Kiosk" }));
     assert!(refused.message.contains("is not of a component"), "{}", refused.message);
     run(&mut s, "uml.component.rename", json!({ "component": f.kiosk, "name": "Night kiosk" }));
@@ -857,6 +855,20 @@ fn an_actor_takes_part_in_the_use_cases_of_a_component() {
     one_step(&mut s, "element.remove", json!({ "ids": [f.kiosk] }));
     let left: Vec<Json> = whole(&mut s).as_array().unwrap().iter().map(|r| r["id"].clone()).collect();
     assert_eq!(left, [json!(offered)], "those of the use cases it owned go with it");
+}
+
+#[test]
+fn what_has_no_relationships_is_told_all_that_has() {
+    let (mut s, f) = shown();
+    for class in [&f.kiosk, &f.lend] {
+        read(&mut s, "uml.relationship.list", json!({ "class": class }));
+    }
+    let object = run(&mut s, "uml.object.add", json!({ "package": f.services, "name": "don" }));
+    let taken = "a class, an interface, an enumeration, a data type, a primitive type, an association class, an actor, a use case or a component";
+    for (other, is) in [(&object, "an object"), (&f.services, "a package")] {
+        let refused = s.execute("uml.relationship.list", &json!({ "class": other })).unwrap_err().to_string();
+        assert!(refused.contains(&format!("{other} is {is}, not {taken}")), "{refused}");
+    }
 }
 
 #[test]

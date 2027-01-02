@@ -1286,6 +1286,25 @@ fn a_packages_card_stays_under_a_class_over_it_on_both_sides() {
 }
 
 #[test]
+fn each_side_lays_the_larger_of_two_boundaries_behind_by_its_own_sizes() {
+    let (mut s, ..) = project();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "shop" }));
+    let [till, desk] = ["Till", "Desk"].map(|name| run(&mut s, "uml.class.add", json!({ "package": shop, "name": name })));
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": shop, "name": "Paying" }));
+    let [till, desk] = [(till, 300), (desk, 500)].map(|(element, size)| {
+        run(&mut s, "diagram.place", json!({ "diagram": diagram, "element": element, "x": 0, "y": 0, "width": size, "height": size }))
+    });
+    let before = state(&s);
+    run(&mut s, "diagram.resize", json!({ "node": till, "width": 700, "height": 700 }));
+    let seen = drawn(&before, &state(&s), &diagram);
+    for (side, upper) in [(seen.before.as_ref().unwrap(), &till), (seen.after.as_ref().unwrap(), &desk)] {
+        let upper = side.store.by_uuid(Uuid::parse(upper).unwrap()).unwrap();
+        assert_eq!(side.grid.hit(200.0, 200.0), Some(archforge_diagram::Hit::Node(upper)));
+        assert_eq!(side.grid.nodes().last().unwrap().0, upper, "and is drawn last");
+    }
+}
+
+#[test]
 fn a_diagram_on_one_side_has_an_absent_side() {
     let Placed { mut s, diagram, .. } = placed();
     let with = state(&s);

@@ -124,7 +124,8 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             if crate::effective_view::go_to(shell, o) {
                 return;
             }
-            let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
+            let Some(session) = shell.session.as_ref() else { return };
+            let store = session.doc();
             let shown = match crate::notation_ui::of(shell.notation_uis, store, o) {
                 Some(ui) => ui.shown(store, o),
                 None => Some(o),
@@ -132,7 +133,8 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             let (cards, lines): (Vec<Obj>, Vec<Obj>) = match shown {
                 Some(n) if store.class_of(n).ok() == Some(NODE) => (vec![n], Vec::new()),
                 Some(e) => {
-                    let (_, lines, cards) = archforge_diagram::views_of(store, e);
+                    let lines = archforge_diagram::views_of(store, e).1;
+                    let cards = archforge_shell_api::editing::figures_showing(store, session.view(), o, e);
                     (cards, lines.into_iter().filter(|l| archforge_diagram::drawable(store, *l).is_some()).collect())
                 }
                 None => (Vec::new(), Vec::new()),

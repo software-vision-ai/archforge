@@ -266,12 +266,13 @@ impl Arranged for Published {
     fn source_at(&self, cx: &CtxRef<'_>, source: Uuid) -> SourceAt {
         let read = &self.result.header.context;
         let current = shown(cx).is_some_and(|(project, inspected)| project == read.project && inspected == read.inspected);
-        let store = cx.session.as_ref().map(|s| s.doc());
-        let Some((store, o)) = store.and_then(|store| Some((store, store.by_uuid(source).filter(|o| store.is_alive(*o))?))) else {
+        let found = cx.session.as_ref().and_then(|s| Some((s.doc(), s.view(), s.doc().by_uuid(source).filter(|o| s.doc().is_alive(*o))?)));
+        let Some((store, notations, o)) = found else {
             return SourceAt { current, ..SourceAt::default() };
         };
         let card = NotationUi::shown(&crate::uml_ui::UmlUi, store, o).unwrap_or(o);
-        let figures = archforge_diagram::views_of(store, card).2.into_iter().chain(archforge_diagram::views_of(store, o).1);
+        let cards = archforge_shell_api::editing::figures_showing(store, notations, o, card);
+        let figures = cards.into_iter().chain(archforge_diagram::views_of(store, o).1);
         let mut appearances = Vec::new();
         for d in figures.filter(|f| store.is_alive(*f)).filter_map(|f| store.uuid(archforge_diagram::diagram_of(store, f)?).ok()) {
             if !appearances.contains(&d) {

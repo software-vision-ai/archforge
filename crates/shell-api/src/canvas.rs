@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
 use archforge_diagram::grid::{Outline, Shape, bounds_of};
-use archforge_diagram::{Grid, edge, node, point, style};
+use archforge_diagram::{Depth, Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;
@@ -540,6 +540,7 @@ pub struct CardLabel {
     pub id: String,
     pub shown: String,
     pub whole: String,
+    pub hovers: bool,
 }
 
 impl Default for State {
@@ -1440,7 +1441,7 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
         let via: Vec<(f64, f64)> = dragged.cloned().unwrap_or_else(stored);
         let way = archforge_diagram::route::way_of(store, e);
         let boxes: Vec<archforge_diagram::Rect> = if way == archforge_diagram::Way::Avoiding {
-            d.boxes().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| r).collect()
+            d.boxes().filter(|(n, _)| *n != source && *n != target && d.grid.depth(*n) != Depth::Ground).map(|(_, r)| r).collect()
         } else {
             Vec::new()
         };

@@ -216,7 +216,7 @@ fn every_line_ends_at_the_figure_or_its_name_when_wide_or_tall() {
     every_end_is_at_the_figure_of([400.0, 60.0], [40.0, 160.0], "Clerk");
 }
 
-fn pulled(h: &mut Window, d: &str, edge: &str, by: egui::Vec2) -> (Vec<Pos2>, Vec<Pos2>) {
+pub(super) fn pulled(h: &mut Window, d: &str, edge: &str, by: egui::Vec2) -> (Vec<Pos2>, Vec<Pos2>) {
     select(h, &[]);
     let was = drawn(h, d, edge).0;
     let (a, b) = legs(&was).max_by(|a, b| a.0.distance(a.1).total_cmp(&b.0.distance(b.1))).unwrap();

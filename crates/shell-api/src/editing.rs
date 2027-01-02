@@ -262,6 +262,15 @@ pub fn diagrams_showing(store: &Store, elements: &[Obj]) -> usize {
     elements.iter().flat_map(on).collect::<std::collections::BTreeSet<Obj>>().len()
 }
 
+pub fn figures_showing(store: &Store, notations: &ProjectView, element: Obj, shown: Obj) -> Vec<Obj> {
+    let mut figures = archforge_diagram::views_of(store, shown).2;
+    let draws_members = |n: &Obj| notations.node_depth(store, *n) != archforge_diagram::Depth::Ground;
+    if element != shown && figures.iter().any(draws_members) {
+        figures.retain(draws_members);
+    }
+    figures
+}
+
 pub fn ask_delete_cx(cx: &mut Ctx, node: Uuid, element: Uuid) {
     ask_delete_of(cx, vec![node], &[element]);
 }

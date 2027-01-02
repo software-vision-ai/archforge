@@ -377,7 +377,7 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
 }
 
 #[test]
-fn a_use_case_diagram_shows_only_actors_use_cases_notes_and_their_lines() {
+fn a_use_case_diagram_shows_only_actors_use_cases_boundaries_notes_and_their_lines() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
@@ -390,7 +390,7 @@ fn a_use_case_diagram_shows_only_actors_use_cases_notes_and_their_lines() {
     let second = run(&mut s, "uml.object.add", json!({ "package": sales, "name": "second", "classifiers": [line] }));
     lines.push(run(&mut s, "uml.link.add", json!({ "association": lines[0], "ends": [first, second] })));
     let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
-    for (element, name) in [(&order, "Order"), (&orders, "Orders"), (&first, "first"), (&sales, "Sales")] {
+    for (element, name) in [(&orders, "Orders"), (&first, "first"), (&sales, "Sales")] {
         let reason = refused(&mut s, "diagram.place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 }));
         assert_eq!(reason, Some(Reason::NotShown { name: name.into() }));
         assert!(!UmlNotation.may_show(s.doc(), at(&s, &d), at(&s, element)), "{name}");
@@ -403,7 +403,7 @@ fn a_use_case_diagram_shows_only_actors_use_cases_notes_and_their_lines() {
     }
     for class in s.doc().universe().classes() {
         assert_eq!(UmlNotation.connects(USE_CASE_DIAGRAM, class), class == u::ASSOCIATION || class == u::INCLUDE, "{class:?}");
-        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), class == ACTOR || class == u::USE_CASE, "{class:?}");
+        assert_eq!(UmlNotation.shows(USE_CASE_DIAGRAM, class), [ACTOR, u::USE_CASE, u::CLASS, u::COMPONENT].contains(&class), "{class:?}");
     }
     s.undo().unwrap();
     run(&mut s, "diagram.move", json!({ "nodes": [note], "dx": 40, "dy": 0 }));
@@ -675,27 +675,22 @@ fn no_way_draws_an_association_with_a_component_or_a_class_on_a_use_case_diagram
     for reopened in [false, true] {
         if reopened {
             s = over(open(&saved(s.doc())));
-            assert_eq!(shown(&mut s), (3, 1), "as it was left");
+            assert_eq!(shown(&mut s), (5, 1), "as it was left");
+        } else {
+            nodes = [&member, &lend, &pay, &kiosk, &desk].map(|o| run(&mut s, "diagram.place", json!({ "diagram": d, "element": o }))).to_vec();
+            assert_eq!(shown(&mut s), (5, 0), "an element placed brings no line by command");
         }
-        for other in [&kiosk, &desk] {
-            let placed = refused(&mut s, "diagram.place", json!({ "diagram": d, "element": other }));
-            assert!(matches!(placed, Some(Reason::NotShown { .. })), "{placed:?}");
-        }
-        if !reopened {
-            nodes = [&member, &lend, &pay].map(|o| run(&mut s, "diagram.place", json!({ "diagram": d, "element": o }))).to_vec();
-            assert_eq!(shown(&mut s), (3, 0), "an element placed brings no line by command");
-        }
-        for (line, pair) in lines.iter().flat_map(|line| (0..9).map(move |pair| (line, pair))) {
-            let asked = json!({ "diagram": d, "element": line, "source": nodes[pair / 3], "target": nodes[pair % 3] });
+        for (line, pair) in lines.iter().flat_map(|line| (0..25).map(move |pair| (line, pair))) {
+            let asked = json!({ "diagram": d, "element": line, "source": nodes[pair / 5], "target": nodes[pair % 5] });
             let (reason, said) = refused_saying(&mut s, "diagram.connect", asked);
             assert_eq!(reason, Some(Reason::Participation(ParticipationRule::DrawnBetweenBoth)), "{said}");
             assert!(said.contains("uml.component.add, a component") || said.contains("uml.class.add, a class"), "{said}");
         }
         let added = s.execute("diagram.connect-all", &json!({ "diagram": d })).unwrap().value;
-        assert_eq!((&added["added"], shown(&mut s)), (&json!(usize::from(!reopened)), (3, 1)), "the one of Member and Pay alone");
+        assert_eq!((&added["added"], shown(&mut s)), (&json!(usize::from(!reopened)), (5, 1)), "the one of Member and Pay alone");
         let st = s.doc();
         let view = ProjectView::new(ALONE);
-        assert_eq!(archforge_diagram::Grid::build_drawn(st, &view, at(&s, &d)).len(), (3, 1));
+        assert_eq!(archforge_diagram::Grid::build_drawn(st, &view, at(&s, &d)).len(), (5, 1));
         assert!(lines.iter().all(|l| archforge_diagram::views_of(st, at(&s, l)).1.is_empty() && st.is_alive(at(&s, l))));
     }
 }

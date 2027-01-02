@@ -274,8 +274,8 @@ fn the_card_names_its_owner_where_the_owner_is_absent() {
     let (p, o) = (obj(st, &priority), obj(st, &order));
     let card = UmlNotation.card(st, p, obj(st, &d)).unwrap();
     assert_eq!((&*card.title.text(), card.elsewhere), ("Priority", false));
-    assert_eq!(UmlNotation.nested_in(st, p), Some(o));
-    assert_eq!(UmlNotation.nested_in(st, o), None);
+    assert_eq!(UmlNotation.nested_in(st, p, obj(st, &d)), Some(o));
+    assert_eq!(UmlNotation.nested_in(st, o, obj(st, &d)), None);
     assert_eq!(UmlNotation.card(st, p, obj(st, &other)).unwrap().title.text(), "Order::Priority");
 }
 

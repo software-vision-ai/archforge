@@ -161,6 +161,8 @@ str		«enumeration»	«enumeration»
 str		«dataType»	«dataType»
 str		«stereotype»	«stereotype»
 str		«metaclass»	«metaclass»
+str		«class»	«class»
+str		«component»	«component»
 str		{keywords} · {package}	{keywords} · {package}
 str		Type unresolved	型が未解決
 str	origin	Local	ローカル
@@ -612,6 +614,7 @@ str		Add object	オブジェクトを追加
 str		Place object	オブジェクトを配置
 str		Place actor	アクターを配置
 str		Place use case	ユースケースを配置
+str		Place system boundary	システム境界を配置
 str		Add actor	アクターを追加
 str		New actor	新しいアクター
 str		A role played by a person or an external system.	人または外部システムが担う役割です。

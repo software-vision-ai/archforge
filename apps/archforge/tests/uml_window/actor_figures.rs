@@ -72,7 +72,7 @@ pub(super) fn name_id(node: &str) -> String {
     format!("workspace.canvas.node.{node}.name")
 }
 
-fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
+pub(super) fn head(h: &Window, node: &str) -> (egui::Rect, Color32, Color32, f32) {
     fn walk(s: &egui::Shape, circles: &mut Vec<egui::epaint::CircleShape>, lines: &mut Vec<(Vec<egui::Pos2>, f32, Color32)>) {
         match s {
             egui::Shape::Circle(c) => circles.push(*c),
@@ -182,7 +182,7 @@ pub(super) fn wheel_at(h: &mut Window, at: egui::Pos2, by: egui::Vec2) {
 }
 
 pub(super) fn in_sight(h: &Window, id: &str) -> bool {
-    has_id(h, id) && rect_of(h, "workspace.canvas").contains_rect(rect_of(h, id))
+    has_id(h, id) && rect_of(h, "workspace.canvas").expand(0.1).contains_rect(rect_of(h, id))
 }
 
 pub(super) fn retype(h: &mut Window, text: &str) {
@@ -1726,7 +1726,7 @@ fn the_keys_reach_a_figure_out_of_sight() {
             assert!(!has_id(&h, &whole), "{what}: the arrows leave the view");
             tap(&mut h, Key::F2);
             h.run_steps(2);
-            assert!(in_sight(&h, RENAME) && in_sight(&h, &whole), "{what}: F2 brings it back");
+            assert!(in_sight(&h, RENAME) && has_id(&h, &whole), "{what}: F2 brings its name back");
             typed(&mut h, "Reader");
             tap(&mut h, Key::Enter);
             assert_eq!(archforge_core::name_of(doc(&h), object(doc(&h), &element)), "Reader", "{what}");

@@ -30,7 +30,7 @@ impl Shell {
     }
 
     pub(crate) fn end_refusal_out_of_sight(&mut self) {
-        if !self.canvas.refused_by_edit || self.edit_to_show || self.field_to_show.is_some() {
+        if !self.canvas.refused_by_edit || self.edit_to_show || self.field_to_show {
             return;
         }
         if self.dragging_drawing_or_asked() || self.registry.edit_in_sight() || crate::editing::field_in_sight(self) {
@@ -57,12 +57,10 @@ impl Shell {
             let store = self.session.as_ref()?.doc();
             let (element, ..) = self.notation_states.card_draft(store)?;
             let d = crate::canvas::drawn_diagram(self)?;
-            let node = archforge_diagram::views_of(store, element).2.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))?;
-            store.uuid(node).ok()
+            archforge_diagram::views_of(store, element).2.into_iter().find(|n| archforge_diagram::diagram_of(store, *n) == Some(d))
         };
-        let (name, note) = (self.canvas.rename.as_ref().map(|r| r.node), self.canvas.note_edit.as_ref().map(|n| n.node));
-        if let Some(node) = name.or(note).or_else(on_card) {
-            self.field_to_show = Some(node);
+        if self.canvas.rename.is_some() || self.canvas.note_edit.is_some() || on_card().is_some() {
+            self.field_to_show = true;
         } else if self.explorer.rename.is_some() {
             crate::explorer::show_rename(self);
         } else {
