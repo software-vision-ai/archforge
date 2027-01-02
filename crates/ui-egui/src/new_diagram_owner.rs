@@ -47,7 +47,7 @@ struct Rows {
     items: Vec<String>,
     parts: Vec<Vec<String>>,
     words: Vec<String>,
-    icons: Vec<&'static Icon>,
+    icons: Vec<Option<&'static Icon>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -259,7 +259,7 @@ impl Owners {
             rows.parts.push(parts);
             if self.offered.told_apart {
                 rows.words.push(face.map(|f| self.offered.names.word(f).to_string()).unwrap_or_default());
-                rows.icons.push(face.map_or(&icons::PLUS, |f| f.icon));
+                rows.icons.push(Some(face.map_or(&icons::PLUS, |f| f.icon)));
             }
         }
         rows.of = of;

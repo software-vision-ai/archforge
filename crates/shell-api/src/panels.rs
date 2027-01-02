@@ -817,7 +817,7 @@ pub struct Filtered<'a> {
     pub note_parts: &'a [Vec<String>],
     pub keys: &'a [&'a str],
     pub ids: &'a [String],
-    pub icons: &'a [&'static ux::Icon],
+    pub icons: &'a [Option<&'static ux::Icon>],
     pub item_parts: &'a [Vec<String>],
     pub notes_kept: bool,
     pub refused: &'a [bool],
@@ -848,7 +848,7 @@ pub fn menu_reach(panels: &mut State, id: &str, reached: Option<usize>) {
 }
 
 fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>, unseen: bool) -> (Option<usize>, Rect) {
-    let width = menu_width(ui, anchor, menu.widest + TICK + if menu.icons.is_empty() { 0.0 } else { ROW_ICON });
+    let width = menu_width(ui, anchor, menu.widest + TICK + if menu.icons.iter().all(Option::is_none) { 0.0 } else { ROW_ICON });
     let head = if menu.line.is_empty() { 0.0 } else { FILTER_LINE };
     let none = (menu.items.is_empty() && !menu.none.is_empty())
         .then(|| ux::galley_rows(ui.painter(), menu.none, types::SMALL, p.text_muted, Some((width - 28.0).max(0.0)), 4));
@@ -964,7 +964,7 @@ enum NotesAt {
 #[derive(Clone, Copy, Default)]
 struct MenuRows<'a> {
     items: &'a [String],
-    icons: &'a [&'static ux::Icon],
+    icons: &'a [Option<&'static ux::Icon>],
     notes: &'a [String],
     notes_at: NotesAt,
     item_parts: &'a [Vec<String>],
@@ -1356,7 +1356,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let ink = if off { p.text_muted } else { p.accent };
         let mark = mark.map(|m| ux::galley(&paint, m, types::SMALL_STRONG, ink, Some((row.width() - 20.0).max(0.0) / 2.0)));
         let taken = mark.as_ref().map_or(0.0, |g| g.size().x + 12.0) + if ticked { TICK } else { 0.0 };
-        let icon = listed.as_ref().map_or_else(|| icons.get(i).copied(), |row| row.icon);
+        let icon = listed.as_ref().map_or_else(|| icons.get(i).copied().flatten(), |row| row.icon);
         if let Some(icon) = icon {
             ux::icon_mid(&paint, pos2(row.left() + sizes.icon, row.center().y), icon, p.text_secondary);
         }

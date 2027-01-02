@@ -810,7 +810,7 @@ struct Left {
     items: Vec<String>,
     notes: Vec<String>,
     refused: Vec<bool>,
-    icons: Vec<&'static ux::Icon>,
+    icons: Vec<Option<&'static ux::Icon>>,
 }
 
 #[derive(Debug, Default)]
@@ -859,7 +859,7 @@ impl OwnerList {
             left.paths.push(row.path.clone());
             left.notes.push(widgets::row_name(row.notes()));
             left.refused.push(row.why.is_some());
-            left.icons.extend(row.face.as_ref().map(|face| face.icon));
+            left.icons.push(row.face.as_ref().map(|face| face.icon));
         }
         left
     }
@@ -2036,4 +2036,19 @@ pub(crate) fn retain_valid(edit: &mut Option<MemberEdit>, store: &Store) {
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
     ["Add attribute", "Add property", "Add operation", "Add literal", "Remove", "Remove parameter", "Move up", "Move down", "Cancel", "Apply"]
         .into_iter()
+}
+
+#[cfg(test)]
+#[test]
+fn a_row_without_a_kind_leaves_every_other_row_its_own_icon() {
+    let row = |n: u8, name: &str, icon: Option<&'static ux::Icon>| OwnerRow {
+        id: Uuid([n; 16]),
+        path: vec![name.to_string()],
+        face: icon.map(|icon| OwnerFace { icon, word: String::new() }),
+        why: None,
+    };
+    let (kiosk, desk) = (Some(&icons::TICK), Some(&icons::WARNING));
+    let mut rows = OwnerList::of(vec![row(0, "No subject", None), row(1, "Kiosk", kiosk), row(2, "Desk", desk)]);
+    assert_eq!(rows.left("").icons, [None, kiosk, desk]);
+    assert_eq!(rows.left("desk").icons, [desk]);
 }

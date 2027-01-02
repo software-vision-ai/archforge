@@ -1175,7 +1175,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_engine::{
         Accepted, BindingFault, CommonSubject, DefaultKind, End, EndMisfit, GenerationRule, InUse, InclusionRule, Instance, LiteralValued,
         MappingRule, MultiplicityFault, NoProperty, NotOneOf, ObjectsName, Parameter, ParticipationRule, Reason, Revision, SequenceRule, SizeRule,
-        SlotNames, SlotRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
+        SlotNames, SlotRule, SubjectDepicted, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
     };
     let named = [
         "class|association class|interface|enumeration|data type|primitive type|built-in type|package|profile|stereotype|applied stereotype",
@@ -1325,6 +1325,12 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::Participation(ParticipationRule::Plain),
         Reason::CommonSubject(Box::new(CommonSubject { goal: "Lend".into(), other: Some("Renew".into()), subject: "Desk".into() })),
         Reason::CommonSubject(Box::new(CommonSubject { goal: "Lend".into(), other: None, subject: "Desk".into() })),
+        Reason::SubjectDepicted(Box::new(SubjectDepicted {
+            goal: "Lend".into(),
+            subject: "Desk".into(),
+            diagrams: Box::new(["At home".into(), "At work".into()]),
+            omitted: 2,
+        })),
         Reason::Inclusion(Box::new(InclusionRule::Again { including: "Lend".into(), included: "Renew".into() })),
         Reason::Inclusion(Box::new(InclusionRule::Circle { included: "Lend".into(), through: Box::new([]), omitted: 0, including: "Renew".into() })),
         Reason::Inclusion(Box::new(InclusionRule::Circle {
