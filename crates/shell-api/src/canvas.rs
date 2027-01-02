@@ -413,15 +413,26 @@ fn keyword_place(points: &[Pos2], size: Vec2, z: f32, around: &Surroundings<'_>)
     if let Some(free) = near.iter().find(|at| shown(at) && alone(at) && !(around.crossed)(**at)) {
         return *free;
     }
+    let seen: Vec<Rect> = near.iter().copied().filter(&shown).collect();
+    if let Some(at) = seen.iter().find(|at| alone(at)) {
+        return *at;
+    }
+    let mut over = seen.first().copied();
     let open = in_sight(points, z, around.covered);
-    let steps = (0..=KEYWORD_STEPS).map(|k| f32::from(k) * KEYWORD_STEP * z);
-    let further = steps.flat_map(|far| open.iter().flat_map(move |t| place(*t, far)));
-    let mut over = None;
-    for at in near.iter().copied().chain(further).filter(shown) {
-        if alone(&at) {
+    for far in (0..=KEYWORD_STEPS).map(|k| f32::from(k) * KEYWORD_STEP * z) {
+        let mut crossed = None;
+        for at in open.iter().flat_map(|t| place(*t, far)).filter(&shown) {
+            if !alone(&at) {
+                over.get_or_insert(at);
+            } else if (around.crossed)(at) {
+                crossed.get_or_insert(at);
+            } else {
+                return at;
+            }
+        }
+        if let Some(at) = crossed {
             return at;
         }
-        over.get_or_insert(at);
     }
     over.unwrap_or(near[0])
 }
@@ -1579,6 +1590,9 @@ fn a_keyword_stands_by_what_is_in_sight_of_its_line() {
     let name = at.expand(2.0);
     let at = keyword_place(&line, size, 1.0, &Surroundings { covered: &covered, words: &[name], ..Surroundings::ALONE });
     assert!(!covered(at) && at.bottom() < 40.0 && at.right() == -8.0, "on its other side where a name stands: {at:?}");
+    let crossed = |at: Rect| crosses(at, pos2(0.0, 10.0), pos2(60.0, 40.0));
+    let at = keyword_place(&line, size, 1.0, &Surroundings { covered: &covered, crossed: &crossed, ..Surroundings::ALONE });
+    assert!(!covered(at) && at.bottom() < 40.0 && at.right() == -8.0, "and where another line runs: {at:?}");
 }
 
 #[cfg(test)]
