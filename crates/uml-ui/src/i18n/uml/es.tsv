@@ -624,10 +624,27 @@ str		Choose a package	Elija un paquete
 str		{name} was removed. Choose another package.	{name} se eliminó. Elija otro paquete.
 str		The diagram was removed, so no actor was made.	El diagrama se eliminó, así que no se creó ningún actor.
 str		Add use case	Añadir caso de uso
+str		Add component	Añadir componente
 str		New use case	Nuevo caso de uso
 str		Choose an owner	Elija un propietario
 str		{name} was removed. Choose another owner.	{name} se eliminó. Elija otro propietario.
 str		The diagram was removed, so no use case was made.	El diagrama se eliminó, así que no se creó ningún caso de uso.
+str		System boundary	Límite del sistema
+str		System boundary: {choice}	Límite del sistema: {choice}
+str		System boundary choices	Opciones de límite del sistema
+str		Existing system	Sistema existente
+str		New class	Nueva clase
+str		New component	Nuevo componente
+str		Choose a system	Elija un sistema
+str		Select a class or component from Models.	Elija una clase o un componente de Modelos.
+str		Find a system	Buscar un sistema
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	El modelo aún no tiene ninguna clase ni ningún componente. Elija Nueva clase o Nuevo componente en el menú de Límite del sistema.
+str		No class or component matches. Type another name or package.	Ninguna clase ni ningún componente coincide. Escriba otro nombre u otro paquete.
+str		Create a system and place its boundary.	Cree un sistema y coloque su límite.
+str		Choose Existing system to place it.	Elija Sistema existente para colocar este elemento.
+str		The diagram was removed, so no class was made.	El diagrama se eliminó, así que no se creó ninguna clase.
+str		The diagram was removed, so no component was made.	El diagrama se eliminó, así que no se creó ningún componente.
+str		The diagram was removed, so no system was placed.	El diagrama se eliminó, así que no se colocó ningún sistema.
 str		Parent package	Paquete superior
 str		Default diagram of {package}: {diagram}	Diagrama predeterminado de {package}: {diagram}
 str		Choose…	Elegir…
@@ -1412,6 +1429,9 @@ str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
 str	access	model.use-case	C
+str	access	model.system-boundary.existing	S
+str	access	model.system-boundary.new-class	L
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	O
 str	access	model.relate.directed	A
 str	access	model.relate.aggregation	G

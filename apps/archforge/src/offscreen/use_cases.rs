@@ -1,7 +1,7 @@
 use egui::Event;
 use serde_json::{Value, json};
 
-use super::{Screen, versions};
+use super::{Screen, new_element, versions};
 use archforge_ui_egui::{Shell, testing};
 
 pub(super) const SCREENS: [Screen; 12] = [
@@ -41,6 +41,9 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     if component {
         run("uml.use-case.add", json!({ "owner": kiosk, "name": "Pay a fine" }))?;
         run("element.describe", json!({ "element": kiosk, "text": "Stands at the door, for members who come after closing time." }))?;
+    }
+    if new_element::SYSTEM_SCREENS.contains(&screen) {
+        run("uml.component.add", json!({ "package": services, "name": "Member services" }))?;
     }
     let desk = listed(testing::run(shell, "uml.class.list", json!({ "package": services }))?, "Desk")?;
     for (goal, subject) in [(&scan, &desk), (&scan, &kiosk), (&lend, &desk), (&lend, &kiosk)].into_iter().take(if moved || component { 4 } else { 2 })

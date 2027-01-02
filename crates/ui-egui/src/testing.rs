@@ -42,6 +42,13 @@ pub fn click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.run();
 }
 
+pub fn a_while_later(h: &mut Harness<'static, Shell>) {
+    let now = h.ctx.input(|i| i.time);
+    h.input_mut().time = Some(now + 1.0);
+    h.step();
+    h.input_mut().time = None;
+}
+
 pub fn ids(h: &Harness<'static, Shell>) -> Vec<String> {
     h.state().widgets().iter().map(|w| w.id.clone()).collect()
 }

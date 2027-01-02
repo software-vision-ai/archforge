@@ -40,7 +40,24 @@ pub(super) struct Kind {
 pub(super) const ACTOR: Kind = Kind { word: "actor", key: "actor", owner: "package", list: "actors", width: 172.0, heights: [107.0, 149.0] };
 pub(super) const USE_CASE: Kind = Kind { word: "use-case", key: "use_case", owner: "owner", list: "use_cases", width: 240.0, heights: [92.0, 92.0] };
 
+pub(super) const CLASS: Kind = Kind { word: "class", key: "class", owner: "package", list: "classes", width: 480.0, heights: [400.0, 400.0] };
+pub(super) const COMPONENT: Kind =
+    Kind { word: "component", key: "component", owner: "package", list: "components", width: 480.0, heights: [400.0, 400.0] };
+
 impl Kind {
+    fn all(self, h: &mut Window) -> Vec<Json> {
+        let class = match self.word {
+            "class" => archforge_uml::CLASS,
+            "component" => archforge_uml::COMPONENT,
+            word => return agent(h, &format!("uml.{word}.list"), json!({}))[self.list].as_array().unwrap().clone(),
+        };
+        let store = h.state().session.as_ref().unwrap().doc();
+        let id = |o| store.uuid(o).unwrap().to_string();
+        let held = |o| store.container(o).unwrap().map(|(holder, _)| id(holder));
+        let all = archforge_uml::contexts::all(store).into_iter().filter(|o| store.class_of(*o).unwrap() == class);
+        all.map(|o| json!({ "id": id(o), "name": archforge_core::name_of(store, o), "package": held(o) })).collect()
+    }
+
     fn partner(self) -> Kind {
         if self.word == ACTOR.word { USE_CASE } else { ACTOR }
     }
@@ -96,7 +113,7 @@ impl Plain {
         for p in agent(h, "uml.package.list", json!({}))["packages"].as_array().unwrap() {
             plain.packages.insert(word(p, "id"), Package { name: word(p, "name"), parent: p["parent"].as_str().map(str::to_string) });
         }
-        for a in agent(h, &format!("uml.{}.list", kind.word), json!({}))[kind.list].as_array().unwrap() {
+        for a in &kind.all(h) {
             let actor = Actor {
                 name: word(a, "name"),
                 package: a[kind.owner]["id"].as_str().map_or_else(|| word(a, kind.owner), str::to_string),

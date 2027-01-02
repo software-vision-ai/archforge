@@ -153,8 +153,8 @@ fn draw_ellipse(paint: &egui::Painter, at: Rect, stroke: Stroke, fill: Colour) {
     paint.add(PathShape { points, closed: true, fill: fill.into(), stroke: PathStroke::from(stroke).inside() });
 }
 
-fn palette_on_ground<'a>(d: &Drawing<'a>, at: Pos2) -> &'a Palette {
-    let grounds = d.grid.nodes().map(|(n, _)| n).take_while(|n| d.grid.depth(*n) == Depth::Ground);
+fn palette_on_ground<'a>(d: &Drawing<'a>, node: Obj, at: Pos2) -> &'a Palette {
+    let grounds = d.grid.nodes().map(|(n, _)| n).take_while(|n| *n != node && d.grid.depth(*n) == Depth::Ground);
     let filled = grounds.filter(|n| d.node_rect(*n).contains(at)).filter_map(|n| Some((d.model_rect(n), look_of(d.store, n, node::STYLE).fill?)));
     filled.max_by(|(a, _), (b, _)| larger_first(a, b)).map_or(d.p, |(_, fill)| ink_for(fill))
 }
@@ -164,8 +164,8 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     let (z, look) = (d.view.zoom, look_of(d.store, c.node, node::STYLE));
     let name = c.card.title.text();
     let p = match figure {
-        Figure::Actor => palette_on_ground(d, c.rect.center()),
-        Figure::Boundary if look.fill.is_none() => palette_on_ground(d, c.rect.min + NAME_AT * z),
+        Figure::Actor => palette_on_ground(d, c.node, c.rect.center()),
+        Figure::Boundary if look.fill.is_none() => palette_on_ground(d, c.node, c.rect.min + NAME_AT * z),
         _ => d.p,
     };
     let ink = figure.ink(&look, p);

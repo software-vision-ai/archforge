@@ -623,10 +623,27 @@ str		Choose a package	Choose a package
 str		{name} was removed. Choose another package.	{name} was removed. Choose another package.
 str		The diagram was removed, so no actor was made.	The diagram was removed, so no actor was made.
 str		Add use case	Add use case
+str		Add component	Add component
 str		New use case	New use case
 str		Choose an owner	Choose an owner
 str		{name} was removed. Choose another owner.	{name} was removed. Choose another owner.
 str		The diagram was removed, so no use case was made.	The diagram was removed, so no use case was made.
+str		System boundary	System boundary
+str		System boundary: {choice}	System boundary: {choice}
+str		System boundary choices	System boundary choices
+str		Existing system	Existing system
+str		New class	New class
+str		New component	New component
+str		Choose a system	Choose a system
+str		Select a class or component from Models.	Select a class or component from Models.
+str		Find a system	Find a system
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	The model has no class and no component yet. Choose New class or New component in the menu of System boundary.
+str		No class or component matches. Type another name or package.	No class or component matches. Type another name or package.
+str		Create a system and place its boundary.	Create a system and place its boundary.
+str		Choose Existing system to place it.	Choose Existing system to place it.
+str		The diagram was removed, so no class was made.	The diagram was removed, so no class was made.
+str		The diagram was removed, so no component was made.	The diagram was removed, so no component was made.
+str		The diagram was removed, so no system was placed.	The diagram was removed, so no system was placed.
 str		Parent package	Parent package
 str		Default diagram of {package}: {diagram}	Default diagram of {package}: {diagram}
 str		Choose…	Choose…
@@ -1411,6 +1428,9 @@ str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
 str	access	model.use-case	U
+str	access	model.system-boundary.existing	E
+str	access	model.system-boundary.new-class	C
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

@@ -318,6 +318,19 @@ pub const ACTOR: Icon = Icon {
     ],
 };
 
+pub const SYSTEM_BOUNDARY: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        L([1.0, 2.0], [15.0, 2.0]),
+        L([15.0, 2.0], [15.0, 14.0]),
+        L([15.0, 14.0], [1.0, 14.0]),
+        L([1.0, 14.0], [1.0, 2.0]),
+        L([4.0, 5.0], [9.0, 5.0]),
+    ],
+};
+
 pub const COMPONENT: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,

@@ -26,8 +26,8 @@ that own use cases and offer them.
   context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
-- UC-5: the canvas has Select, Pan, Actor (UC-24), Use case (UC-28), Relationship (UC-32), Note, Link note and the
-  view tools. Notes are added, moved, linked to an actor's figure, a use case's ellipse or a system boundary, undone
+- UC-5: the canvas has Select, Pan, Actor (UC-24), Use case (UC-28), System boundary (UC-37), Relationship (UC-32),
+  Note, Link note and the view tools. Notes are added, moved, linked to an actor's figure, a use case's ellipse or a system boundary, undone
   and redone. Anything but an actor, a use case, a class or a component dragged in from Models is refused in a sentence
   on the canvas, which names it as Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
@@ -278,7 +278,7 @@ that own use cases and offer them.
   A taken name refuses the move with the reason. Use cases are made in it and moved into it and out of it (UC-29), it
   is a subject of others and the context of use case diagrams. It nests nothing else. Lists of types, of an object's
   classifiers, of constrained elements and of ends have none. Its row dropped on a use case diagram shows it there
-  (UC-36), and on any other canvas it is refused.
+  (UC-35), and on any other canvas it is refused.
   Deleting it takes its own use cases, with their ellipses, and its diagrams, which the question names, and what it
   only offers stays; deleting a package hands its components up. The search finds one as `Component · ` and its path.
   No relationship is made with one: an actor or a use case at the other end is refused as what UML allows and Archforge
@@ -340,8 +340,9 @@ that own use cases and offer them.
   they stay in sight and are clicked, dragged and renamed in it, and a click on its empty inside, or on its name, takes
   the boundary. Of two boundaries the larger lies behind the smaller, whichever was placed first, also while one is
   resized, in an earlier version and on each side of a comparison; two of one size lie in the order placed. It is
-  dragged alone: what stands in it stays. The Actor, Use case, Relationship and Note tools and a row from Models do in it what they do
-  beside it. A line between an actor and a use case runs over it, in front of its fill and straight through it also
+  dragged alone: what stands in it stays, except a figure that an agent nested in it with `parent`, which goes along, and
+  off the diagram with it. The Actor, Use case, System boundary, Relationship and Note tools and a row from Models do in
+  it what they do beside it. A line between an actor and a use case runs over it, in front of its fill and straight through it also
   where lines go around figures, and is clicked there; none starts or ends at it, it has no handle that draws one, and
   a line dragged over its empty inside finds what it does over the empty canvas. Its name is on one line and ends in
   "…" inside the rectangle, whole on hover and for a screen reader. A double click and F2 rename the class or
@@ -373,6 +374,25 @@ that own use cases and offer them.
   aside that would hide an include between two others, where there is room. An include runs over a system boundary,
   between two use cases in it and out of it, and the boundary is empty canvas to it: one let go there makes nothing. A
   structure diagram refuses an include.
+- UC-37: a system boundary placed by the System boundary tool (AR-974), after Use case in the toolbar. Its chevron opens
+  Existing system, New class and New component; the three are in the Model menu too. The tool keeps the choice, also on
+  another diagram and after undo, shows its icon and says it in its name, "System boundary: New class". Escape before the
+  click puts it down. A click with Existing system opens Choose a system: every class and component the diagram may show
+  (UC-35), each with its icon, its whole path and its kind, in the order of Models. In a path too long for its row the
+  owners and the name are cut in their middle, and no two rows read the same: what tells one from another stays, as far
+  as the row has room. The whole path stands beside the dialog for the row that is reached, and on hover and for a screen
+  reader for every row. Typing looks in the path and in the kind, whatever the case; nothing found and nothing there each
+  say so and what to do. The arrows, Page Up and Page Down go through the list and Enter picks; what is reached is an
+  element, whatever an agent adds or removes above it, and once it is removed itself nothing is reached. Picking places the
+  boundary round the click, selected, in one undo step, or selects the one that is there and brings it into view. New
+  class and New component open the form of UC-24 for a class or a component: whatever UC-24 says of the tool, the name,
+  the refusals, the keys, the list, an agent beside it and a model that takes another's place holds here too. A name that
+  any classifier of the package has is refused, with the hint to choose Existing system where this diagram may show what
+  has it. Create makes the element and its boundary in one undo step. Escape, a click beside Choose a system, Cancel,
+  another tool and another diagram make nothing; a click beside the form does nothing at all. The second click of a
+  double click does nothing in a dialog that its first click opened, and nothing behind one that it closed. While the project is busy
+  nothing is picked and the dialog says why. After a switch to another branch or a Restore the dialog stays with the text
+  and lists what is there. When the diagram is gone, by an agent or with the switch, it closes and the canvas says so.
 
 ## How to get to it (user POV)
 
@@ -388,7 +408,9 @@ that own use cases and offer them.
   row in Models.
 - A component: right click a package in Models → New ▸ Component, or **+** in Models with something of the package
   selected.
-- A system boundary: drag the row of a class or a component from Models onto the canvas.
+- A system boundary: drag the row of a class or a component from Models onto the canvas, or choose the System boundary
+  tool, what it shall do from the chevron beside it, or Existing system, New class or New component in Model, and click
+  the canvas.
 - Agents: `diagram_add`, `diagram_list`, `diagram_note` and `diagram_place` over MCP, and the `uml_use_case` and
   `uml_component` tools.
 
@@ -754,8 +776,11 @@ package.
   for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures`,
   `workspace-use-case-figures` and `workspace-system-boundaries` for the figures, `--screen workspace-use-case-lines`
   and `workspace-use-case-line-dragged` for the lines, `--screen workspace-include-lines`, `workspace-include-dragged`,
-  `workspace-include-cycle`, `workspace-include-properties` and `workspace-include-goal` for an include, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
-  `workspace-new-use-case` and `workspace-new-use-case-owners` for the form, each in
+  `workspace-include-cycle`, `workspace-include-properties` and `workspace-include-goal` for an include,
+  `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
+  `workspace-new-use-case`, `workspace-new-use-case-owners`, `workspace-new-class` and
+  `workspace-new-component-name-taken` for the form, and `workspace-system-kinds` and `workspace-choose-system` for the
+  menu of the System boundary tool and its dialog, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
 - The line (UC-32), with a use case diagram `Goals` that shows the actors `Member` and `Clerk`, the use cases `Lend a
@@ -1005,7 +1030,38 @@ package.
   - Delete takes it off `Lending` alone with everything in it left. Shift+Delete says how many diagrams show it; undo
     brings all back. Move `Desk` to another package: its boundaries stand. Save, close and reopen: the same pictures.
   - Right click it, press Tab and the arrows over it: no row, compartment, nested class or relationship is offered.
+  - Lay a small boundary with a light fill over the first letters of a larger one that has none: the rest of that name
+    keeps its ink, in both appearances, also with a dark fill.
   - The offscreen screen `workspace-system-boundaries` shows two boundaries, one with a fill and one under two lines.
+- The System boundary tool (UC-37), with the packages `Services` and `Shop`, a class `Kiosk` in each, a component
+  `Kiosk desk` in `Shop`, a use case diagram `Lending` of `Services` and a structure diagram `Classes`:
+  - Click `workspace.tools.system-boundary-kinds`: the three rows `workspace.system-boundary.existing`, `.new-class` and
+    `.new-component`, the first one ticked. Down and Enter take New class: the tool has its icon, and `ui.inspect` names
+    it "System boundary: New class". Open `Classes`, whose tools are as before, and come back: the choice is kept. Choose
+    each from `strip.menu.model` too.
+  - Existing system and a click on the canvas: `workspace.choose-system.search` has the keyboard, and the rows
+    `workspace.choose-system.row.<n>` give both `Kiosk`, each with its path, and `Kiosk desk` with Component. Type
+    `SHOP kio`: two rows; `zzz`: "No class or component matches." Empty it, Down and Enter: that system stands at the click,
+    selected, and `document.inspect` gives one step as `undo`. Undo and redo: the same node again.
+  - Scroll the canvas until the boundary is out of sight, open the dialog and pick it again: no second node, it is in sight
+    and selected, and the revision is as before.
+  - With the dialog open, `$V exec uml.class.add` one above the row reached: Enter still takes the one that was reached.
+    `$V exec element.remove` the one reached: no row is reached any more, and Enter does nothing until an arrow key has
+    reached one. `$V exec diagram.remove` `Lending`: the dialog is gone and `workspace.canvas.notice` says "The diagram was removed, so no system was
+    placed."
+  - New class and a click: `workspace.new-class.name` has `Class 1` selected. Type `kiosk`: refused under the field with
+    "Choose Existing system to place it."; with an interface of that name, without that hint. Type `Till` and press Enter:
+    the class and its boundary, "Add class" as `undo`. One undo takes both, one redo brings both under the same ids. Add an
+    attribute, and drag its row onto `Classes`: a card with the attribute. The same with New component.
+  - Escape, `workspace.new-class.cancel`, a click beside the dialog, another tool and another diagram's tab: no element,
+    no node, and `undo` as before.
+  - Double click the canvas with Existing system where a row is going to lie, and once more beside the dialog's place: it
+    opens and waits, and nothing is placed. Double click a row, and Create in the form, with the pointer over a boundary
+    of the diagram: one boundary more, and no name is open behind the dialog. A double click on the boundary's name
+    opens it, and one in the field Name marks a word.
+  - Two packages with long names that differ only in the middle, in one a class and in the other a component of the same
+    name, and two classes such as `Self-service kiosk 1 for returning books` and `… 2 for …`: no two rows read the same,
+    and the whole path of the row that Down reaches stands beside the dialog.
 
 ## Gotchas
 

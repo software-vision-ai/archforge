@@ -32,6 +32,7 @@ const GRID_MIN: f32 = 12.0;
 const GRID_MAX_DOTS: f32 = 6000.0;
 const MINIMAP: Vec2 = vec2(200.0, 156.0);
 const MINIMAP_GAP: Vec2 = vec2(16.0, 14.0);
+const MINIMAP_TOOLBAR_GAP: f32 = 14.0;
 const TOOLBAR_HEIGHT: f32 = 50.0;
 const TOOLBAR_GAP: f32 = 14.0;
 pub(crate) const TOOLBAR_ROOM: f32 = TOOLBAR_HEIGHT + TOOLBAR_GAP;
@@ -1594,7 +1595,7 @@ fn minimap_shown(shell: &Shell, r: Rect) -> bool {
 }
 
 pub(crate) fn minimap_room(shell: &Shell, r: Rect) -> bool {
-    let wide = r.width() >= 16.0 + layout(shell).width + 16.0 + MINIMAP.x + MINIMAP_GAP.x;
+    let wide = r.width() >= 16.0 + layout(shell).width + MINIMAP_TOOLBAR_GAP + MINIMAP.x + MINIMAP_GAP.x;
     wide && r.height() >= MINIMAP.y + MINIMAP_GAP.y
 }
 

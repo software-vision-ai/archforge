@@ -87,6 +87,10 @@ screens! {
     "workspace-new-actor-name-taken" => WorkspaceNewActorNameTaken,
     "workspace-new-use-case" => WorkspaceNewUseCase,
     "workspace-new-use-case-owners" => WorkspaceNewUseCaseOwners,
+    "workspace-system-kinds" => WorkspaceSystemKinds,
+    "workspace-choose-system" => WorkspaceChooseSystem,
+    "workspace-new-class" => WorkspaceNewClass,
+    "workspace-new-component-name-taken" => WorkspaceNewComponentNameTaken,
     "workspace-component-properties" => WorkspaceComponentProperties,
     "workspace-use-cases" => WorkspaceUseCases,
     "workspace-use-case-new-inside" => WorkspaceUseCaseNewInside,
@@ -359,7 +363,7 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     if slot_editor::SCREENS.contains(&screen) {
         slot_editor::reach(&mut harness, screen)?;
     }
-    if new_element::ACTOR_SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen) {
+    if [&new_element::ACTOR_SCREENS[..], &new_element::USE_CASE_SCREENS, &new_element::SYSTEM_SCREENS].concat().contains(&screen) {
         new_element::reach(&mut harness, screen)?;
     }
     if use_cases::SCREENS.contains(&screen) {
@@ -815,7 +819,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         sample_use_case_diagram(&mut shell)?;
     }
     let actors = [Screen::WorkspaceActors, Screen::WorkspaceActorProperties, Screen::WorkspaceActorFigures];
-    let goals = use_cases::SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen);
+    let goals = [&use_cases::SCREENS[..], &new_element::USE_CASE_SCREENS, &new_element::SYSTEM_SCREENS].concat().contains(&screen);
     let includes = includes::SCREENS.contains(&screen);
     if actors.contains(&screen) || new_element::ACTOR_SCREENS.contains(&screen) || goals || includes {
         testing::adopt_project(&mut shell);
@@ -4292,7 +4296,7 @@ mod tests {
                 .as_ref()
                 .zip(shell.canvas.active)
                 .and_then(|(s, d)| archforge_shell_api::kinds::kind_of(kinds, s.doc(), s.doc().by_uuid(d)?))
-                .is_some_and(|k| k.kind() == archforge_uml::STRUCTURE_DIAGRAM);
+                .is_some_and(|k| [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM].contains(&k.kind()));
             let drawn = |id: &str| shell.widgets().iter().any(|w| w.id == id);
             if !shows_uml || !drawn("workspace.canvas") || !shell.canvas.minimap_open || shell.canvas.inspecting_effective() {
                 continue;
@@ -4305,7 +4309,7 @@ mod tests {
                     .map(|id| format!("{name}: {id}")),
             );
         }
-        assert!(checked > 0, "a screen shows a UML structure diagram");
+        assert!(checked > 0, "a screen shows a UML diagram");
         assert!(closed.is_empty(), "screens without the minimap or its zoom: {closed:#?}");
     }
 

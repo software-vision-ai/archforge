@@ -122,6 +122,7 @@ pub struct UmlState {
     pub supplier: Option<crate::uml_supplier::Pending>,
     pub convert: Option<crate::uml_convert::Review>,
     pub new_element: Option<crate::uml_new_element::NewElement>,
+    pub choosing: Option<crate::uml_choose::Choosing>,
     pub move_use_case: Option<crate::uml_move_use_case::MoveUseCase>,
     pub include_cycle: Option<crate::uml_include_cycle::IncludeCycle>,
     pub inclusion: std::cell::RefCell<Option<crate::uml_use_case_lines::Asked>>,
@@ -129,6 +130,7 @@ pub struct UmlState {
     pub goal_owners: Option<crate::uml_use_cases::Owners>,
     pub relation: crate::uml_relate::Relate,
     pub use_case_relation: crate::uml_relate::Relate,
+    pub system: crate::uml_system::System,
     pub classifier: crate::uml_classifier::Classifier,
     pub nav: crate::uml_package_nav::Nav,
     pub effective: crate::effective::worker::Worker,
@@ -275,6 +277,7 @@ impl NotationState for UmlState {
             self.supplier.is_some(),
             self.convert.is_some(),
             self.new_element.is_some(),
+            self.choosing.is_some(),
             self.move_use_case.is_some(),
             self.include_cycle.is_some(),
         ]
@@ -284,7 +287,11 @@ impl NotationState for UmlState {
     }
 
     fn dialog_open(&self) -> bool {
-        self.convert.is_some() || self.new_element.is_some() || self.move_use_case.is_some() || self.include_cycle.is_some()
+        self.convert.is_some()
+            || self.new_element.is_some()
+            || self.choosing.is_some()
+            || self.move_use_case.is_some()
+            || self.include_cycle.is_some()
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
@@ -301,6 +308,9 @@ impl NotationState for UmlState {
         if let Some(form) = &mut self.new_element {
             form.set_aside();
         }
+        if let Some(open) = &mut self.choosing {
+            open.set_aside();
+        }
         self.effective.park();
     }
 
@@ -312,9 +322,11 @@ impl NotationState for UmlState {
         *self = UmlState {
             picker,
             new_element: was.new_element,
+            choosing: was.choosing,
             relation: was.relation,
             use_case_relation: was.use_case_relation,
             classifier: was.classifier,
+            system: was.system,
             nav: was.nav,
             effective: was.effective,
             inline: was.inline,

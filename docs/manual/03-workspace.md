@@ -83,11 +83,14 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
 draw the relationship. **Actor** asks for a name and a package first, and **Use case** for a name and an
 owner, see [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram) and
-[Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). **Note** is always listed; the rest
-follow the open diagram: **Link note** and **Entity** and **Relationship** on an ER diagram; on a
+[Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). **Existing system** asks
+which class or component to show, and **New class** and **New component** ask for a name and a package, see
+[System boundaries on a use case diagram](05-uml-class-model.md#system-boundaries-on-a-use-case-diagram).
+**Note** is always listed; the rest follow the open diagram: **Link note** and **Entity** and **Relationship** on an ER diagram; on a
 UML structure diagram **Link note**, the kinds of the classifier tool, **Package**, **Object**,
 **Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor**, **Use case**,
-**Association**, see [Connect an actor and a use case](05-uml-class-model.md#connect-an-actor-and-a-use-case),
+**Existing system**, **New class**, **New component**, **Association**, see
+[Connect an actor and a use case](05-uml-class-model.md#connect-an-actor-and-a-use-case),
 **Include**, see [Draw an include between two use cases](05-uml-class-model.md#draw-an-include-between-two-use-cases),
 and **Link note**.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
@@ -246,7 +249,8 @@ package, or **+** with something of the package selected, adds *Component 1*, or
 ready to type. A component shares the names of the package's classes, so it needs another name than each of them
 and than the other components there. F2 renames it, and Delete deletes it with the use cases it owns. Drag its
 row onto a package to move it there, or onto a class to move it into that class's package. Drag it onto a UML use
-case diagram to show the component there as a system boundary, as you can with a class, see
+case diagram, or use the **System boundary** tool there, to show the component as a system boundary, as you can
+with a class, see
 [System boundaries on a use case diagram](05-uml-class-model.md#system-boundaries-on-a-use-case-diagram). See also
 [Components](05-uml-class-model.md#components).
 

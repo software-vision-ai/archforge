@@ -209,7 +209,9 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        let veil = widgets::catch(ui, window, widgets::egui_id(&format!("{ID}.veil")));
+        let veil = widgets::egui_id(&format!("{ID}.veil"));
+        archforge_shell_api::dialog::drawn(ui.ctx(), veil);
+        let veil = widgets::catch(ui, window, veil);
         body(shell, ui, &p, &paint, window, &facts, chosen, &veil, (seen, changed));
         ui.expand_to_include_rect(window);
     });

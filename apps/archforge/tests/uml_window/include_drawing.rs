@@ -32,7 +32,7 @@ pub(super) fn take_include(h: &mut Window) {
     uml_of_mut(h.state_mut()).use_case_relation = Relate::Include;
 }
 
-fn include(h: &mut Window, from: &str, to: &str) {
+pub(super) fn include(h: &mut Window, from: &str, to: &str) {
     take_include(h);
     arm(h);
     let (from, to) = (on(h, from), on(h, to));

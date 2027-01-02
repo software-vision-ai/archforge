@@ -275,20 +275,19 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
 }
 
 pub fn is_boundary(store: &Store, element: Obj, diagram: Obj) -> bool {
-    boundary_word(store, element, diagram).is_some()
+    boundary_word(store, element).is_some() && crate::contexts::is_use_case_diagram(store, diagram)
 }
 
-fn boundary_word(store: &Store, element: Obj, diagram: Obj) -> Option<&'static str> {
-    let word = match store.class_of(element).ok()? {
-        c if c == CLASS => "«class»",
-        c if c == COMPONENT => "«component»",
-        _ => return None,
-    };
-    crate::contexts::is_use_case_diagram(store, diagram).then_some(word)
+pub(crate) fn boundary_word(store: &Store, element: Obj) -> Option<&'static str> {
+    match store.class_of(element).ok()? {
+        c if c == CLASS => Some("«class»"),
+        c if c == COMPONENT => Some("«component»"),
+        _ => None,
+    }
 }
 
 pub fn card_on(store: &Store, c: Obj, diagram: Obj, row_lines: bool) -> Option<Card> {
-    if let Some(word) = boundary_word(store, c, diagram) {
+    if let Some(word) = boundary_word(store, c).filter(|_| crate::contexts::is_use_case_diagram(store, diagram)) {
         return Some(figure_card(store, c, word, Tone::Boundary));
     }
     let (here, away, is_class) = match store.class_of(c).ok()? {

@@ -3473,6 +3473,7 @@ fn a_refused_apply_keeps_the_choices_and_a_replayed_one_is_refused_as_applied_al
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         select_dependency(&mut h, &d);
         uml_of_mut(h.state_mut()).convert = Some(draft.clone());
+        a_while_later(&mut h);
         h.run();
         let before = untouched(&h);
         press_apply(&mut h);
