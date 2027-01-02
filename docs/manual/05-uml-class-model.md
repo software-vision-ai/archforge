@@ -2707,8 +2707,8 @@ that is there is selected and brought into view. Escape, or a click beside the d
 **New class** and **New component** ask for a **Name** and a **Package**, as **New actor** does, see
 [Actors on a use case diagram](#actors-on-a-use-case-diagram). **Create** makes the class or the component with its
 boundary as one undo step. A class made here is a class like any other: give it attributes in **Properties**, or show
-its card on a UML structure diagram. The classes, the components and the other classifiers of a package share their
-names. When the one you type is taken there, **Create** makes nothing and says by what. When the one that has it can
+its card on a UML structure diagram. In one package no two classes, components or other classifiers have the same
+name. When the one you type is taken there, **Create** makes nothing and says by what. When the one that has it can
 stand on this diagram, choose **Existing system** to place it.
 
 <!-- picture: workspace-new-component-name-taken light | New component after Create with a name that is taken: under Name, There is a class named Kiosk already. Choose Existing system to place it. -->

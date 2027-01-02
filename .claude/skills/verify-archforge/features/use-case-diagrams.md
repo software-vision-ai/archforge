@@ -364,8 +364,9 @@ that own use cases and offer them.
   the refusals, the keys, the list, an agent beside it and a model that takes another's place holds here too. A name that
   any classifier of the package has is refused, with the hint to choose Existing system where this diagram may show what
   has it. Create makes the element and its boundary in one undo step. Escape, a click beside Choose a system, Cancel,
-  another tool and another diagram make nothing. While the project is busy nothing is picked and the dialog says why; when
-  an agent removes the diagram it closes and the canvas says so.
+  another tool and another diagram make nothing; a click beside the form does nothing at all. While the project is busy
+  nothing is picked and the dialog says why. After a switch to another branch or a Restore the dialog stays with the text
+  and lists what is there. When the diagram is gone, by an agent or with the switch, it closes and the canvas says so.
 
 ## How to get to it (user POV)
 
