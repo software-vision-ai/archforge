@@ -2406,7 +2406,7 @@ path. One list holds for the whole model: a system added here offers the use cas
 
 Each is one undo step. The **Owner** stays, and so does every diagram.
 
-<!-- picture: workspace-choose-subject light | Choose a system over the workspace: the field Find a system, the class Desk, and under it Kiosk and Lending desk, greyed, each a subject already -->
+<!-- picture: workspace-choose-subject light | Choose a system over the workspace: the field Find a system, the class Desk, and under it Lending desk and Kiosk, greyed, each a subject already -->
 
 A system that a diagram draws around the use case stays its subject. Choose **×** there, and **This subject cannot be
 removed yet** lists those diagrams. Click one to open it with the use case selected, move its ellipse out of the
