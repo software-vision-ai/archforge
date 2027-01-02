@@ -218,7 +218,7 @@ fn an_include_between_goals_that_touch_or_cover_each_other_breaks_nothing() {
                     assert!(area.contains_rect(word) && !goals.iter().any(|goal| covered(*goal, word)), "{how}: {word:?} under {goals:?}");
                 }
                 select(&mut h, &[&line]);
-                assert_eq!(selected(&h), [line.clone()], "{how}");
+                assert_eq!(selected(&h), std::slice::from_ref(&line), "{how}");
             }
         }
     });
@@ -313,7 +313,7 @@ fn an_association_between_the_same_two_goals_keeps_its_own_line_and_name() {
         for (line, points) in [(&include, &dashed), (&joined, &line)] {
             select(&mut h, &[]);
             click(&mut h, middle(points));
-            assert_eq!(selected(&h), [line.clone()], "{x} {y}");
+            assert_eq!(selected(&h), std::slice::from_ref(line), "{x} {y}");
         }
     }
 }
