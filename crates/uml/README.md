@@ -16,7 +16,8 @@ aiming at every class, attribute, operation or association below) and whose comm
 rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml.actor.{add, rename, move, list}` (AR-1071, AR-1072), an actor in a package, moved with its id and its description, no
 type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `components::{specs, components}`: `uml.component.{add, rename, move, list}` (AR-974), see *Components*; `use_cases::{specs, all, owned, classifier_owner, subjects, offered, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
-possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
+possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as, subject_problem, subject_candidates, SubjectProblem}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
+`boundaries::{Boundaries, Boundary, Appearance, drawn_inside}` (AR-975), see *Inside a system*;
 `participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; `inclusions::{specs, problem, ends, included, including, Choice, InclusionRule, Kept, Problem, Way}`: `uml.include.add` (AR-978), see *Inclusions*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
@@ -724,7 +725,9 @@ removal refused, asked of the removal's own checks (`commands::removal_refusal`)
 or `state_machine`, by its metaclass where Archforge has no word of its own for it. A move changes the owner alone, and is refused for itself, for an
 owner inside it, for a name another use case of the owner has, and where a stereotype inside it would lose its profile. Its subjects are
 UML's `subject`, each a class or a component, kept apart from the owner: neither ever changes the other; `offered` is the same link read from
-the other side, UML's `Classifier::useCase`, by name and then by id. It is no member
+the other side, UML's `Classifier::useCase`, by name and then by id. `subject_problem` is the one answer to why an element cannot be a
+subject of a use case, for the command that adds one and for an interface alike, and `subject_candidates` gives it for every class and
+component of the model (AR-975). It is no member
 of `CLASSIFIERS`, so it types nothing and joins no object, template, constraint or skill, and no relationship between classes, and the
 `uml.nested.*` and `uml.classifier.*` commands do not take it. What walks what a classifier holds reads
 `nesting::{held, held_within}`, its use cases and its nested classifiers, where `nested` and `nested_within` are the nested
@@ -750,6 +753,17 @@ every line; and `nested_in` ties it to no owner's node. It is a `Class` or a `Co
 (`contexts::held`), one nested in a class included, and never an association class, a stereotype or what a template or the library
 holds. Its place, size and look are its node's, so the card of the same class on a structure diagram is another node that neither ever
 changes. Placing one changes no owner and no subject, and no line of the class is drawn on a use case diagram.
+
+**Inside a system** (AR-975). A use case is drawn in one system at most: that of the uppermost boundary of the diagram that holds the
+middle of its figure, its edge included, so of two boundaries one in the other the inner one. The place on the canvas alone decides,
+never the node a figure is nested in. `Boundaries::drawn` reads the boundaries of a diagram once, by their drawn bounds, and `around`
+answers for any rectangle, one that the model does not have yet too, so it is cheap enough for every frame of a drag. `settled` gives
+the place of a figure moved as little as it takes to lie wholly inside the boundary around it, as far as that one has room and the
+middle stays in it. `drawn_inside` lists the diagrams that draw a use case inside one system, those of one name and one path numbered.
+
+A system stays a subject as long as a diagram draws the use case inside it: `uml.use-case.subject.remove` refuses it then with
+`Reason::SubjectDepicted`, and lets it pass when the figure was moved out or taken off earlier in the same batch. Nothing refuses the other
+way round, a use case placed or moved by a command into a system that is no subject of it: an agent adds the subject in its batch.
 
 **Participations** (AR-977). An actor takes part in a use case through a plain UML `Association` of the two, which
 `uml.association.add` makes from either one: it goes into the home package of the element it was made from, and its first end is

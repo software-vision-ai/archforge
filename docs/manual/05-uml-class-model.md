@@ -2383,14 +2383,37 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
   another **Owner** to move it, see [Move a use case](#move-a-use-case).
 - **Subjects.** The subjects of a use case are the classes and components that offer it: *Kiosk* and *Desk*
   both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
-  select it. An agent adds and removes subjects. Two associated use cases never have a subject in common, see
-  [Actors that take part in use cases](#actors-that-take-part-in-use-cases).
+  select it. You and an agent add and remove subjects, see
+  [Say which systems offer a use case](#say-which-systems-offer-a-use-case).
 - **Delete one** from its row in **Models**. The use cases inside it go along, and so do the UML use case
   diagrams of any of them, and the ellipses that show them on other diagrams.
 
 A use case is no type. It takes no part in an object, a template, a constraint or a stereotype yet, and it
 carries no skills. It takes part in two relationships: an association with an actor, and an include with another
 use case, see [Use cases that include others](#use-cases-that-include-others).
+
+### Say which systems offer a use case
+
+Select the use case. **Subjects** in **Properties** lists the systems that offer it, each with its kind and its
+path. One list holds for the whole model: a system added here offers the use case on every diagram.
+
+- **Add one.** Choose **+** beside **Subjects**. **Choose a system** lists every class and component of the model. Type
+  part of a name, of a package or of the kind to shorten the list, and click a row, or reach it with the arrow keys
+  and press Enter. The systems that cannot be added stand last, each with the reason: it is a subject already, or it
+  offers a use case that this one is associated with. Two associated use cases never have a subject in common, see
+  [Actors that take part in use cases](#actors-that-take-part-in-use-cases).
+- **Remove one.** Choose **×** in its row. The class or the component stays in the model.
+
+Each is one undo step. The **Owner** stays, and so does every diagram.
+
+<!-- picture: workspace-choose-subject light | Choose a system over the workspace: the field Find a system, the class Desk, and under it Kiosk and Lending desk, greyed, each a subject already -->
+
+A system that a diagram draws around the use case stays its subject. Choose **×** there, and **This subject cannot be
+removed yet** lists those diagrams. Click one to open it with the use case selected, move its ellipse out of the
+boundary or take it off the diagram, and then remove the subject. Of two boundaries one in the other, only the inner
+one counts for a use case in it. A use case is in a boundary when the middle of its ellipse is.
+
+<!-- picture: workspace-subject-depicted dark | This subject cannot be removed yet: Reserve a book is drawn inside Lending desk on 2 diagrams, the two diagrams by name and path, what to do first, and Close -->
 
 ### Actors that take part in use cases
 
@@ -2525,8 +2548,8 @@ A *component* is a system, or a part of one, that offers use cases: *Kiosk* offe
   diagrams stay with it. When a class or a component of the other package has its name, the move is refused, the
   reason shows, and the component stays where it was.
 - **Use cases.** A component *owns* the use cases made in it with **New inside Kiosk ▸ Use case** or moved there,
-  see [Move a use case](#move-a-use-case). It *offers* those it is a subject of, whoever owns them. An agent says
-  which it offers.
+  see [Move a use case](#move-a-use-case). It *offers* those it is a subject of, whoever owns them, see
+  [Say which systems offer a use case](#say-which-systems-offer-a-use-case).
 - **Use case diagrams.** **New diagram** takes a component as the **Context** of a UML use case diagram, see
   [New diagram](03-workspace.md#new-diagram). Any use case diagram shows a component as a system boundary. A UML
   structure diagram shows no components.
@@ -2627,21 +2650,30 @@ before it says how many diagrams show it. Undo brings it back with all its figur
 To make a use case on a UML use case diagram, choose the **Use case** tool in the toolbar, or **Use case** in the
 **Model** menu, and click where its ellipse goes. **New use case** opens.
 
-<!-- picture: workspace-new-use-case light | New use case over a use case diagram: Name with the suggested Use case 1 selected, Owner with Commerce platform › Services · Package, Cancel and Create -->
+<!-- picture: workspace-new-use-case light | New use case over a use case diagram: Name with the suggested Use case 1 selected, Owner with Commerce platform › Services · Package, Subject with No subject, the sentence that the goal will be placed outside the boundaries, Cancel and Create -->
 
 1. Type its **Name** over the one suggested: the goal it names, such as *Lend a book*. A name you typed stays; the
    suggested one changes to a free name when you choose another owner.
 2. Choose its **Owner**. It starts as the package the diagram is of or, for a diagram of a class or another
    element, as the nearest package around that. The list shows every package and every class or other element that
    may own a use case, each by its whole path and its kind. Typing shortens it, by the path or by the kind.
-3. Choose **Create** or press Enter in **Name**. The use case is under its owner in **Models**, and its ellipse
-   stands where you clicked, selected. Both are one undo step.
+3. See its **Subject**, the system that offers it. Where you clicked inside a system boundary, it is that system, and
+   the form says *The goal will be placed inside Kiosk*. No other can be chosen for a use case made there. Where you
+   clicked outside all boundaries, it is **No subject**, and you may choose any class or component of the model. The
+   subject never changes the owner.
+4. Choose **Create** or press Enter in **Name**. The use case is under its owner in **Models** with its subject, and its
+   ellipse stands where you clicked, selected. Inside a boundary it is moved as far as it takes to lie wholly inside,
+   if it fits. All of it is one undo step. Add more subjects in **Properties**, see
+   [Say which systems offer a use case](#say-which-systems-offer-a-use-case).
+
+<!-- picture: workspace-new-use-case-inside light | New use case over a use case diagram after a click inside Lending desk: Name, Owner, Subject with Commerce platform › Services › Lending desk · Class, and the sentence that the goal will be placed inside Lending desk -->
 
 <!-- picture: workspace-new-use-case-owners dark | The Owner list of New use case: packages, classes, actors, use cases and an enumeration, each with its icon, its whole path and its kind -->
 
 The form works as **New actor** does, see [Actors on a use case diagram](#actors-on-a-use-case-diagram): a name that
 another use case of the owner has is refused under **Name**, **Cancel** or Escape makes nothing, and an agent may
-go on working while it is open.
+go on working while it is open. When the system around the place you clicked goes meanwhile, or its boundary moves away,
+the form says so, and **Subject** follows.
 
 Drag a use case from **Models** onto a UML use case diagram to show one that is there already. It stands where you let go, an
 ellipse with its name inside. The use case may belong to any package, class or other owner, and it stays with
@@ -2823,9 +2855,10 @@ dragged from **Models**.
 
 A boundary only shows the system. It has no attributes and no operations, and no line starts or ends at it: the line
 between an actor and a use case and the arrow of an include run over it, and the relationships of a class are not drawn
-here. Drawing a use case inside it changes neither the use case's **Owner** nor its **Subjects**: move the use case in
-**Properties**, and let an agent add the system to its subjects, see
-[Use cases in the model](#use-cases-in-the-model).
+here. Moving a use case into it changes neither the use case's **Owner** nor its **Subjects**: move the use case to
+another owner in **Properties**, and add the system to its subjects there, see
+[Say which systems offer a use case](#say-which-systems-offer-a-use-case). A use case made inside a boundary with the
+**Use case** tool has the system as its subject.
 
 Select a boundary to see the **Properties** of the class or the component. Double-click the boundary, or press F2,
 to rename the system in place, also where its name is out of view: the diagram then moves until the name shows. The
@@ -3761,7 +3794,7 @@ the following.
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor is associated with the use cases it takes part in, by a line on a use case diagram or by an agent, and **Properties** list these associations and change their ends. |
 | Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams and as system boundaries on them; listed in **Models** and found by the search. No UML structure diagram shows one, and no relationship can be made with one. |
-| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. Classes and components stand on those diagrams as system boundaries. One includes another (`«include»`), never in a circle, by a dashed arrow on a use case diagram or by an agent. Extension points and `«extend»` cannot be made yet. |
+| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and get and lose subjects in **Properties**. Classes and components stand on those diagrams as system boundaries. One includes another (`«include»`), never in a circle, by a dashed arrow on a use case diagram or by an agent. Extension points and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

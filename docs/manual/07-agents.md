@@ -1351,7 +1351,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   diagram and on as many of them as needed. `diagram_get` gives its node with the element's id as `element` and its
   name as `title`, and no rows. It lies behind the actors, the use cases, the notes and the lines of the diagram,
   whichever was placed first, and a larger boundary lies behind a smaller one. Placing one changes neither the owner
-  nor the subjects of a use case drawn inside it, and no relationship of a class is drawn to it. `diagram_move`,
+  nor the subjects of a use case drawn inside it, and no relationship of a class is drawn to it. A use case is inside
+  the boundary that the middle of its ellipse is in, the smallest of them where one lies in another. `diagram_move`,
   `diagram_resize`, `diagram_style` and `diagram_arrange` change that one diagram; a move takes nothing along that
   stands inside it but what was placed with the boundary as its `parent`, and its size stays whatever the class gets.
   `diagram_unplace` takes the boundary off and keeps the element. The card of the same class on a UML structure
@@ -1367,7 +1368,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   stereotype inside it would lose its profile is refused.
   `uml_use_case_owners` lists every element that could own it, each `allowed` or with the `reason` why not.
   `uml_use_case_subject_add` and `uml_use_case_subject_remove` say which classes and components offer it, its
-  subjects; they never change its owner, and a move never changes them. `uml_use_case_list` lists the use
+  subjects; they never change its owner, and a move never changes them. `diagram_place` and `diagram_move` never add
+  one, so to draw a use case inside a system's boundary put `uml_use_case_subject_add` and the placement or the move
+  in one batch. A subject stays while a diagram draws the use case inside its boundary: `uml_use_case_subject_remove`
+  is refused then and names each diagram and the node on it, which to move out with `diagram_move`, or to take off
+  with `diagram_unplace`, first or in the same batch. `uml_use_case_list` lists the use
   cases of one owner, or without an owner those of the whole model, each with its id, name, description, owner,
   `path` from the root package down to its owner, subjects, extension points and extends, and under `includes` the id
   and the name of each use case it includes, with the id of that `include`.

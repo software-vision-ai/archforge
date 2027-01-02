@@ -225,8 +225,8 @@ that own use cases and offer them.
   menu stands nearer to the window's edges, so that all of them show.
 - UC-26: a use case in Properties, and what an agent does with it (AR-973). The panel shows the name, the
   description, the owner with its kind and path, which another is picked for there (UC-29), and the subjects, each a
-  row that selects it. An agent moves it to another owner and sets its subjects, and the panel, the row and a use case diagram of it
-  follow. A change of it is one row, the use case's, under Working changes and in a comparison.
+  row that selects it, added and removed there (UC-38). An agent moves it to another owner and sets its subjects too, and the panel,
+  the row and a use case diagram of it follow. A change of it is one row, the use case's, under Working changes and in a comparison.
 - UC-27: a use case on use case diagrams (AR-973). Its row in Models dragged onto a use case diagram, or an agent's
   `diagram.place`, shows it there as an ellipse of 240 by 92 with its name in the middle, whatever owns it, once on
   each diagram: dropped a second time, its ellipse is selected and brought into view, and the canvas says "Already on
@@ -250,7 +250,7 @@ that own use cases and offer them.
   use case, each with its icon, its whole path and its kind; two of one path and kind say what their holders are, "Rooms
   (Class)" beside "Rooms (Package)". Typing looks in the path and in the kind. It starts as the nearest package, never
   as a class, also on a diagram of a class. Create puts the use case under its owner in Models and its ellipse of 240
-  by 92 in the middle of the click, in one undo step, and selects it. The form has no field for a subject.
+  by 92 in the middle of the click, in one undo step, and selects it. Under Owner stands Subject (UC-38).
 - UC-29: a use case moved by hand (AR-973). Owner in Properties opens the list of UC-28. Here it starts at the owner
   the use case has, and those that cannot own this one stand last, each with its reason in a word or two, and can be
   picked all the same. A row dropped in Models on a package, a classifier, a component, an actor or another use case
@@ -405,6 +405,21 @@ that own use cases and offer them.
   double click does nothing in a dialog that its first click opened, and nothing behind one that it closed. While the project is busy
   nothing is picked and the dialog says why. After a switch to another branch or a Restore the dialog stays with the text
   and lists what is there. When the diagram is gone, by an agent or with the switch, it closes and the canvas says so.
+- UC-38: the systems that offer a use case, by hand (AR-975). **+** at Subjects in Properties opens Choose a system, the
+  dialog of UC-37 on every class and component of the model; those that are a subject already or offer an associated use
+  case stand last with the reason and cannot be picked. × in the row of a subject removes it. Each is one undo step, and
+  the owner and every ellipse stay. While a diagram draws the use case inside that subject's boundary, × opens This
+  subject cannot be removed yet: how many diagrams, each a row by its name and path, and what to do. A row opens its
+  diagram with the use case selected and in sight; Close and Escape change nothing and put the keyboard back; the list
+  follows the model, and the dialog goes with a sentence once it is empty. A use case is inside the boundary that the
+  middle of its ellipse is in, its border included, the inner one of two, whatever node it is nested in. An agent is
+  refused in the same way, by the names and ids of the diagrams. New use case has Subject under Owner: after a click in a
+  boundary its system, the others and No subject last with the reason and not to be picked, and "The goal will be placed
+  inside Kiosk."; after one outside all of them No subject, any system to pick, and "The goal will be placed outside the
+  boundaries." Create makes the use case, its subject and its ellipse in one undo step, the ellipse moved as little as it
+  takes to lie wholly inside. When the system or its boundary goes meanwhile, or the boundary moves, the form says so and
+  Subject is what is around the place now. In an earlier version and while the project is busy Subjects are there to look
+  at. Nothing else on the canvas sets a subject.
 
 ## How to get to it (user POV)
 
@@ -414,7 +429,8 @@ that own use cases and offer them.
   the canvas for a new one.
 - A use case: right click a package in Models → New ▸ Use case, or a classifier, a component, an actor or a use case → New inside
   … ▸ Use case. On a diagram: drag its row from Models onto the canvas, or choose the Use case tool, or Model → Use
-  case, and click the canvas for a new one. A line between an actor and a use case: the Relationship tool, or Model →
+  case, and click the canvas for a new one. The systems that offer it: **+** and × at Subjects in its Properties, and
+  Subject in New use case. A line between an actor and a use case: the Relationship tool, or Model →
   Association, and drag from one to the other. An include: the chevron beside that tool → Include, or Model → Include, and
   drag from the use case that includes to the included one. To another owner: Owner in Properties, or drag its row onto that owner's
   row in Models.
@@ -791,8 +807,10 @@ package.
   `workspace-include-cycle`, `workspace-include-target`, `workspace-include-properties` and `workspace-include-goal` for
   an include,
   `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
-  `workspace-new-use-case`, `workspace-new-use-case-owners`, `workspace-new-class` and
-  `workspace-new-component-name-taken` for the form, and `workspace-system-kinds` and `workspace-choose-system` for the
+  `workspace-new-use-case`, `workspace-new-use-case-owners`, `workspace-new-use-case-inside`,
+  `workspace-new-use-case-subjects`, `workspace-new-class` and
+  `workspace-new-component-name-taken` for the form, `workspace-choose-subject` and `workspace-subject-depicted` for the
+  dialogs of Subjects, and `workspace-system-kinds` and `workspace-choose-system` for the
   menu of the System boundary tool and its dialog, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
@@ -1097,6 +1115,31 @@ package.
   - Two packages with long names that differ only in the middle, in one a class and in the other a component of the same
     name, and two classes such as `Self-service kiosk 1 for returning books` and `… 2 for …`: no two rows read the same,
     and the whole path of the row that Down reaches stands beside the dialog.
+- The systems that offer a use case (UC-38), with the packages `Services` and `Shop`, the use case `Lend a book` and the
+  class `Desk` in `Services`, a component `Kiosk` in each package, and the use case diagrams `Lending` and `Returns`:
+  - Select `Lend a book`, click `workspace.properties.use-case.subject.add`: `workspace.choose-subject.search` has the
+    keyboard. Type `SHOP kio`, Down and Enter: its row `workspace.properties.use-case.subject.<id>` stands under Subjects
+    with Component and its path, `document.inspect` gives "Add subject" as `undo`, `uml.use-case.list` the same owner.
+    Open it again: that one is last with "a subject already", and a click on it does nothing. Escape: the same revision.
+    Undo, redo, save, close and reopen: the subject is there.
+  - Click `….subject.<id>.remove`: gone in one step, "Remove subject". Undo brings it back.
+  - Put `Desk` and the use case inside it on `Lending` and on `Returns`, and add `Desk` as a subject. `….remove` on it:
+    `workspace.subject-depicted.said` counts 2 diagrams and both stand in the list. Enter on the second: that diagram is
+    open, with the ellipse selected. Drag it out, and do it again: one diagram. Delete the ellipse there, and `….remove`
+    takes the subject.
+  - Put a boundary of `Kiosk` inside that of `Desk` and the ellipse in it: the dialog opens for `Kiosk` alone. Drag the
+    ellipse until its middle is out of it, and it opens for `Desk`.
+  - With the dialog open, `$V exec diagram.move` the ellipse out: the row goes, and after the last one
+    `workspace.canvas.notice` says "No diagram draws the use case inside that system any more. Nothing was changed."
+    `$V exec uml.use-case.subject.remove` while it is inside is refused with the names and ids of the diagrams.
+  - `workspace.tools.use-case` and a click inside `Desk`, near its edge: `workspace.new-use-case.subject` reads `Desk ·
+    Class` with its path, `.subject.said` "The goal will be placed inside Desk." The list has `Kiosk` and No subject last,
+    each with the reason, and a click on them does nothing. Type a name and Enter: the ellipse lies wholly inside, `Desk` is
+    under Subjects, the owner is the package, and one undo takes all three.
+  - The same click with `$V exec diagram.unplace` of the boundary while the form is open: "Desk is no longer the system
+    around this place. The goal will be placed outside the boundaries.", and Subject is No subject.
+  - A click outside: No subject; pick `Kiosk` and Create: it is the subject, and the ellipse is in the middle of the click.
+  - Show an earlier version: Subjects has every row, and neither **+** nor × does anything.
 
 ## Gotchas
 

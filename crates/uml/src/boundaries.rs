@@ -104,7 +104,7 @@ pub(crate) fn depicted_refusal(store: &Store, view: &ProjectView, goal: Obj, sub
     on.extend((omitted > 0).then(|| format!("{omitted} more")));
     let (goal_name, subject_name) = (name_or_id(store, goal), name_or_id(store, subject));
     let why = format!(
-        "{goal_name} is drawn inside {subject_name} on {}, and no use case stands inside a system that is no subject of it: move each node out of the boundary with diagram.move, or take it off its diagram with diagram.unplace, first or in the same batch",
+        "{goal_name} is drawn inside {subject_name} on {}, and a system stays a subject of the use cases drawn inside it: move each node out of the boundary with diagram.move, or take it off its diagram with diagram.unplace, first or in the same batch",
         on.join(", ")
     );
     let reason = SubjectDepicted { goal: goal_name.into(), subject: subject_name.into(), diagrams, omitted };

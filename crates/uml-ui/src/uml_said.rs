@@ -599,9 +599,12 @@ fn relationship_said(reason: &Reason) -> Option<String> {
             fmt(&said, &[("goal", &shared.goal), ("other", other), ("subject", &shared.subject)])
         }
         Reason::SubjectDepicted(depicted) => {
-            let (names, omitted) = (crate::uml_sets::and_list(&depicted.diagrams), depicted.omitted as u64);
-            let others = || trn("{names} and {n} other diagram", "{names} and {n} other diagrams", omitted);
-            let on = if omitted == 0 { names } else { fmt(&others(), &[("names", &depicted.diagrams.join(", ")), ("n", &omitted.to_string())]) };
+            let on = if depicted.omitted == 0 {
+                crate::uml_sets::and_list(&depicted.diagrams)
+            } else {
+                let others = trn("{names} and {n} other diagram", "{names} and {n} other diagrams", depicted.omitted as u64);
+                fmt(&others, &[("names", &depicted.diagrams.join(", ")), ("n", &depicted.omitted.to_string())])
+            };
             let said = tr("{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.");
             fmt(&said, &[("goal", &depicted.goal), ("subject", &depicted.subject), ("diagrams", &on)])
         }

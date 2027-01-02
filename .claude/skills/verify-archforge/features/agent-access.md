@@ -33,7 +33,7 @@ Manual: `docs/manual/07-agents.md`.
 - AA-10: the use case tools make, rename, move and list use cases in the element that owns each, say who could own
   one and set their subjects: `uml_use_case_add`, `uml_use_case_rename`, `uml_use_case_move`,
   `uml_use_case_list`, `uml_use_case_owners`, `uml_use_case_subject_add` and `uml_use_case_subject_remove` (UC-25
-  to UC-27 there).
+  to UC-27 there). A subject stays while a diagram draws the use case inside its boundary (UC-38 there).
 - AA-11: the component tools make, rename, move and list components in a package: `uml_component_add`,
   `uml_component_rename`, `uml_component_move` and `uml_component_list` (UC-30 there).
 - AA-12: an actor and a use case are associated with `uml_association_add`, and either end is moved with
@@ -117,7 +117,9 @@ Preconditions: a run with a project open.
   `uml.use-case.subject.add` with Desk, then `uml.use-case.move` to Desk: Scan, the subject and the ids stay.
   `element.remove {"ids": [<Desk>]}` takes both along, and undo brings them back. `diagram.place` of Lend on a
   `uml.use-case` diagram answers a node, which `diagram.get` gives with `title` "Lend", 240 wide and 92 high; a second
-  time it is refused, and on a `uml.structure` diagram too, "a uml.structure diagram does not show a use case". With `--read-only`, `tools/list` has
+  time it is refused, and on a `uml.structure` diagram too, "a uml.structure diagram does not show a use case". Place Desk
+  around it on that diagram: Lend has no subject still. Add Desk, and `uml.use-case.subject.remove` is refused, naming the
+  diagram and the node; in a batch after `diagram.move` of that node out of the boundary it passes. With `--read-only`, `tools/list` has
   `uml_use_case_list` and `uml_use_case_owners` and none of the others.
 - AA-11, components, through `$V exec` with a project open: in a package Library with a class Desk and a use case Lend,
   `uml.component.add {"package": <Library>, "name": "Kiosk"}` answers its id, one undo step `Add component`.

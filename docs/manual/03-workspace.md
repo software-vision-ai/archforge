@@ -81,8 +81,8 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 
 **Model** holds what the diagram tools make. Choosing a row picks that tool on the canvas's toolbar,
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
-draw the relationship. **Actor** asks for a name and a package first, and **Use case** for a name and an
-owner, see [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram) and
+draw the relationship. **Actor** asks for a name and a package first, and **Use case** for a name, an
+owner and a subject, see [Actors on a use case diagram](05-uml-class-model.md#actors-on-a-use-case-diagram) and
 [Use cases on a use case diagram](05-uml-class-model.md#use-cases-on-a-use-case-diagram). **Existing system** asks
 which class or component to show, and **New class** and **New component** ask for a name and a package, see
 [System boundaries on a use case diagram](05-uml-class-model.md#system-boundaries-on-a-use-case-diagram).

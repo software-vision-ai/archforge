@@ -12,7 +12,9 @@ they go to, with Properties for their name, description and Owner (AR-1072), its
 (`uml_use_cases`, AR-973), rows of the package or classifier that owns them, after a package's actors and before a
 classifier's nested classifiers and members, at any depth, made by `+` in a package and by New inside in every element that may own one,
 found by name with their whole path, with Properties for their name, description, Owner
-and their subjects, each a row that selects it, a dragged one taken by a use case diagram and by the row of an owner, the owner
+and their subjects, each a row that selects it, with a `+` that opens `uml_choose` on the classes and components and a button that removes
+one (`uml_subjects`, AR-975), or the dialog `uml_subject_depicted` with the diagrams that draw the use case inside it, each a row that opens
+it, a dragged use case taken by a use case diagram and by the row of an owner, the owner
 picked or dropped on proposed in the dialog Move (`uml_move_use_case`: both say what stays, what deleting that owner would do or why
 it cannot own the use case, read from the model at every frame, shorter where it would not fit, so that the sentences on the
 deletion are always drawn whole, and only its Move changes it), its components (`uml_components`, AR-974), rows of their
@@ -68,7 +70,9 @@ an agent adds or removes beside it, and no two rows with different paths read th
 which parts tell a row from others and which names those have there. It reads the names anew when the model or the language changes, and
 builds what a row shows only for the rows in sight. The form's name,
 suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and
-its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
+its figure in one undo step. New use case has a field more, its subject (`uml_new_subject`, AR-975), which only it holds: the system whose
+boundary is around the place clicked, read anew with the model, or one picked where there is none, and the sentence where the use case
+will stand, which says too when that system is gone. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
 cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
 actor's Owner, a component's Owner and an object's Package open too; Properties of a relationship between two roles,

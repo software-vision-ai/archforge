@@ -617,7 +617,7 @@ fn a_subject_stays_while_a_diagram_draws_the_goal_inside_it() {
     assert_eq!(
         said,
         format!(
-            "Lend a book is drawn inside Library desk on Member services ({}) as the node {figure}, and no use case stands inside a system that is no subject of it: move each node out of the boundary with diagram.move, or take it off its diagram with diagram.unplace, first or in the same batch",
+            "Lend a book is drawn inside Library desk on Member services ({}) as the node {figure}, and a system stays a subject of the use cases drawn inside it: move each node out of the boundary with diagram.move, or take it off its diagram with diagram.unplace, first or in the same batch",
             f.goals
         )
     );
@@ -668,5 +668,5 @@ fn the_refusal_names_every_diagram_and_tells_those_of_one_name_apart() {
     }
     let (why, said) = depicted(&mut s, &f.lend, &f.desk);
     assert_eq!((why.diagrams.len(), why.omitted), (10, 3));
-    assert!(said.contains(", 3 more, and no use case"), "{said}");
+    assert!(said.contains(", 3 more, and a system stays"), "{said}");
 }
