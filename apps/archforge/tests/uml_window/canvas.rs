@@ -1461,7 +1461,7 @@ fn preview_drawn(h: &Harness<'static, Shell>, card: archforge_mof::Uuid, theme: 
     (outlines, texts_in(h, area).into_iter().map(|(t, _)| t).collect())
 }
 
-fn text_ink(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32> {
+pub(super) fn text_ink(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Color32> {
     fn walk(s: &egui::Shape, text: &str) -> Option<egui::Color32> {
         match s {
             egui::Shape::Text(t) if t.galley.text() == text => t.galley.job.sections.first().map(|s| s.format.color),

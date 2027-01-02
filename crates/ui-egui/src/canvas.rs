@@ -12,7 +12,7 @@ pub(crate) use archforge_shell_api::canvas::{
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
 use archforge_shell_api::canvas::{PACKAGE_TAB_EMPTY, PACKAGE_TAB_HEIGHT, look_palette, package_frame, package_tab};
-use archforge_shell_api::canvas::{Slot, beside, beside_pair, keep_left_view, mark_shape, model_rect, settle_view, slots, string};
+use archforge_shell_api::canvas::{Slot, Surroundings, beside, beside_pair, keep_left_view, mark_shape, model_rect, settle_view, slots, string};
 use archforge_shell_api::effective::{Key, ResultCard, ResultLine, Showing};
 pub use archforge_shell_api::kinds::ExtraLabel;
 pub(crate) use archforge_shell_api::kinds::{CardDrawn, LineDrawn, LineEnds};
@@ -729,6 +729,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         labels: std::cell::RefCell::new(Vec::new()),
         kind_cards: std::cell::RefCell::new(Vec::new()),
         label_drag: live.label_drag,
+        words: std::cell::RefCell::new(Vec::new()),
     };
     let mut badges = Vec::new();
     for e in &visible.edges {
@@ -962,9 +963,9 @@ pub(crate) fn draw_result(
         paint.extend(boxes);
         paint_ends(paint, p, &l.line, &points, stroke, z);
         paint_end_words(paint, p, &l.line, &points, z, |_, _, _| None);
-        let name = l.name.as_deref().filter(|_| l.line.styled).map(|name| line_label(paint, p, &points, name, 0.5, Vec2::ZERO, z));
+        let name = l.name.as_deref().filter(|_| l.line.styled).map(|name| line_label(paint, p, &points, name, (0.5, 0.0), Vec2::ZERO, z));
         if let Some(keyword) = l.line.keyword.as_deref() {
-            archforge_shell_api::canvas::line_keyword(paint, p, keyword, &points, name, z);
+            archforge_shell_api::canvas::line_keyword(paint, p, keyword, &points, name, z, &Surroundings::ALONE);
         }
     }
     for c in cards {
@@ -1237,7 +1238,8 @@ fn draw_edge(
                 _ => 0.5,
             };
             let moved = vec2(real(store, l, label::DX) as f32, real(store, l, label::DY) as f32) * z;
-            let at = line_label(paint, p, &points, &text, t, moved, z);
+            let at = line_label(paint, p, &points, &text, (t, d.spread(e).beside), moved, z);
+            d.words.borrow_mut().push(at);
             if kind == "name" {
                 name_at = Some(at);
             }
@@ -1347,20 +1349,21 @@ fn paint_end_words(
     drawn
 }
 
-fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, t: f32, moved: Vec2, z: f32) -> Rect {
+fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, at: (f32, f64), moved: Vec2, z: f32) -> Rect {
     let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
-    let rect = label_place(points, g.size(), t, z).translate(moved);
+    let rect = label_place(points, g.size(), at, z).translate(moved);
     paint.galley(rect.min, g, p.text_secondary.into());
     rect
 }
 
-fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
-    let upright = {
-        let d = along(points, 0.51) - along(points, 0.49);
-        d.y.abs() > d.x.abs()
-    };
+fn label_place(points: &[Pos2], size: Vec2, (t, beside): (f32, f64), z: f32) -> Rect {
+    let d = along(points, 0.51) - along(points, 0.49);
+    let upright = d.y.abs() > d.x.abs();
+    let outer = vec2(-d.y, d.x) * beside.signum() as f32;
     let offset = match (t == 0.5, upright) {
+        (true, true) if beside != 0.0 && outer.x < 0.0 => vec2(-size.x - 8.0 * z, -size.y / 2.0),
         (true, true) => vec2(8.0 * z, -size.y / 2.0),
+        (true, false) if beside != 0.0 && outer.y > 0.0 => vec2(-size.x / 2.0, 6.0 * z),
         (true, false) => vec2(-size.x / 2.0, -size.y - 6.0 * z),
         (false, _) => vec2(-size.x / 2.0, 6.0 * z),
     };

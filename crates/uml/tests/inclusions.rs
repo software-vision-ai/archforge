@@ -6,7 +6,7 @@ use archforge_diagram::{EDGE, POINT, ProjectView, diagram, edge, node, point};
 use archforge_engine::{End, EngineError, InclusionRule, Named, Options, Reason, Session};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, PropId, Store, Uuid, Value, rows};
 use archforge_uml::inclusions::{self, Choice, Kept, Problem, Way};
-use archforge_uml::{self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, commands, registry};
+use archforge_uml::{self as u, ALONE, USE_CASE_DIAGRAM, commands, registry};
 use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
@@ -803,26 +803,6 @@ fn an_include_is_described_like_another_relationship() {
         assert_eq!(all, [want], "the same at either goal, and no from or to beside it");
     }
     one_step(&mut s, "element.describe", json!({ "element": line, "text": "" }));
-}
-
-#[test]
-fn no_diagram_draws_an_include_yet_and_says_so() {
-    let (mut s, [reserve, check]) = chain(["Reserve a book", "Check availability"]);
-    let line = joins(&mut s, &reserve)[0][0].clone();
-    let root = id(s.doc(), commands::root_package(s.doc()).unwrap());
-    let d = run(&mut s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": root, "name": "Library" }));
-    let nodes = [&reserve, &check].map(|goal| run(&mut s, "diagram.place", json!({ "diagram": d, "element": goal })));
-    assert!(drawn(s.doc(), &d).is_empty(), "placing both goals draws nothing");
-    let asked = json!({ "diagram": d, "source": nodes[0], "target": nodes[1], "element": line });
-    let (reason, text) = said(&mut s, "diagram.connect", asked);
-    assert_eq!(reason, Some(Reason::NotShown { name: line.clone() }));
-    assert!(text.ends_with("does not connect an include"), "{text}");
-    run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
-    assert!(drawn(s.doc(), &d).is_empty());
-    let package = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
-    let structure = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": package, "name": "Shop" }));
-    run(&mut s, "diagram.connect-all", json!({ "diagram": structure }));
-    assert!(drawn(s.doc(), &structure).is_empty());
 }
 
 fn kind(problem: Option<Problem>) -> &'static str {

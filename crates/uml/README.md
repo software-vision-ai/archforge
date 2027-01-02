@@ -791,7 +791,8 @@ too.
 
 `uml.relationship.reconnect` moves either end of an include, or both with `other`, as it moves an association's. The include goes
 to the use case that includes and keeps its id, its description and its lines. `INCLUDE` is not among `RELATIONSHIPS`, the
-relationships between classifiers that a constraint or a structure diagram takes, and no diagram draws one yet.
+relationships between classifiers that a constraint or a structure diagram takes. Only a use case diagram draws one
+(`UmlNotation::connects`), from the including use case to the included one.
 
 `revalidation::commit_check` reads each finished change, a batch as a whole, and refuses one that closes a circle with an
 include that it wrote. It leaves every other include alone. So a file with a circle, or with one pair twice, opens, takes every

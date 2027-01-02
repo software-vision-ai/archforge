@@ -284,7 +284,7 @@ impl Notation for UmlNotation {
                     || PACKAGE_RELATIONSHIPS.contains(&class)
                     || [EXTENSION, PROPERTY, INSTANCE_SPECIFICATION, SLOT].contains(&class)
             }
-            USE_CASE_DIAGRAM => class == ASSOCIATION,
+            USE_CASE_DIAGRAM => class == ASSOCIATION || class == INCLUDE,
             _ => false,
         }
     }

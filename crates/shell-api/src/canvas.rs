@@ -370,22 +370,66 @@ fn qualifier_place(node: Rect, tip: Pos2, size: Vec2) -> (Rect, Pos2) {
     }
 }
 
-pub fn line_keyword(paint: &egui::Painter, p: &Palette, keyword: &str, points: &[Pos2], name: Option<Rect>, z: f32) -> Rect {
+pub struct Surroundings<'a> {
+    pub beside: f64,
+    pub covered: &'a dyn Fn(Rect) -> bool,
+    pub crossed: &'a dyn Fn(Rect) -> bool,
+    pub words: &'a [Rect],
+}
+
+impl Surroundings<'_> {
+    pub const ALONE: Surroundings<'static> = Surroundings { beside: 0.0, covered: &|_| false, crossed: &|_| false, words: &[] };
+}
+
+pub fn line_keyword(
+    paint: &egui::Painter,
+    p: &Palette,
+    keyword: &str,
+    points: &[Pos2],
+    name: Option<Rect>,
+    z: f32,
+    around: &Surroundings<'_>,
+) -> Rect {
     let g = ux::galley(paint, keyword, types::CAPTION.scaled(z), p.text_secondary, None);
-    let at = match name {
-        Some(r) => pos2(r.center().x - g.size().x / 2.0, r.top() - g.size().y - 1.0 * z),
-        None => {
-            let upright = {
-                let v = along(points, 0.51) - along(points, 0.49);
-                v.y.abs() > v.x.abs()
-            };
-            let offset = if upright { vec2(8.0 * z, -g.size().y / 2.0) } else { vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z) };
-            along(points, 0.5) + offset
-        }
+    let rect = match name {
+        Some(r) => Rect::from_min_size(pos2(r.center().x - g.size().x / 2.0, r.top() - g.size().y - 1.0 * z), g.size()),
+        None => keyword_place(points, g.size(), z, around),
     };
-    let rect = Rect::from_min_size(at, g.size());
-    paint.galley(at, g, p.text_secondary.into());
+    paint.galley(rect.min, g, p.text_secondary.into());
     rect
+}
+
+const KEYWORD_AT: [f32; 7] = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
+const KEYWORD_STEPS: u8 = 16;
+
+fn keyword_place(points: &[Pos2], size: Vec2, z: f32, around: &Surroundings<'_>) -> Rect {
+    let place = |(t, far, turned): (f32, f32, bool)| keyword_beside(points, size, z, (t, far), (around.beside, turned));
+    let near: Vec<Rect> = KEYWORD_AT.into_iter().flat_map(|t| [(t, 0.0, false), (t, 0.0, true)]).map(place).collect();
+    let steps = (1..=KEYWORD_STEPS).map(|k| f32::from(k) * 6.0 * z);
+    let all: Vec<Rect> = near.iter().copied().chain(steps.flat_map(|far| [(0.5, far, false), (0.5, far, true)]).map(place)).collect();
+    let struck = |at: &Rect| points.windows(2).any(|leg| crosses(at.expand(2.0 * z), leg[0], leg[1]));
+    let shown = |at: &Rect| !struck(at) && !(around.covered)(*at);
+    let alone = |at: &Rect| !around.words.iter().any(|other| other.intersects(*at));
+    let free = near.iter().find(|at| shown(at) && alone(at) && !(around.crossed)(**at));
+    let apart = || all.iter().find(|at| shown(at) && alone(at));
+    free.or_else(apart).or_else(|| all.iter().find(|at| shown(at))).copied().unwrap_or(near[0])
+}
+
+fn keyword_beside(points: &[Pos2], size: Vec2, z: f32, (t, far): (f32, f32), (beside, turned): (f64, bool)) -> Rect {
+    let run = along(points, t + 0.01) - along(points, t - 0.01);
+    let d = if run.length() > f32::EPSILON { run.normalized() } else { vec2(1.0, 0.0) };
+    let right = vec2(-d.y, d.x);
+    let usual = if d.y.abs() > d.x.abs() { right.x > 0.0 } else { right.y < 0.0 };
+    let outer = if beside == 0.0 { usual } else { beside > 0.0 };
+    let n = if outer == turned { -right } else { right };
+    let reach = n.x.abs() * size.x / 2.0 + n.y.abs() * size.y / 2.0 + (6.0 + 2.0 * n.x.abs()) * z + far;
+    Rect::from_center_size(along(points, t) + n * reach, size)
+}
+
+fn crosses(r: Rect, a: Pos2, b: Pos2) -> bool {
+    let corner = |q: Pos2| (f64::from(q.x), f64::from(q.y));
+    let area = archforge_diagram::Rect::new(f64::from(r.min.x), f64::from(r.min.y), f64::from(r.width()), f64::from(r.height()));
+    Outline::whole(area).first_met(corner(a), corner(b)).is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -608,7 +652,7 @@ pub struct Drawing<'a> {
     pub kind: Option<&'static dyn crate::kinds::DiagramKind>,
     pub kinds: &'a [&'static dyn crate::kinds::DiagramKind],
     pub grid: &'a Grid,
-    pub spreads: Option<std::collections::HashMap<Obj, (f64, f64)>>,
+    pub spreads: Option<std::collections::HashMap<Obj, archforge_diagram::route::Lane>>,
     pub drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
     pub hovered: Option<Obj>,
     pub end_drag: Option<(Uuid, u8, Pos2)>,
@@ -621,6 +665,7 @@ pub struct Drawing<'a> {
     pub labels: std::cell::RefCell<Vec<CardLabel>>,
     pub kind_cards: std::cell::RefCell<Vec<(Uuid, &'static str)>>,
     pub label_drag: Option<(Uuid, Vec2)>,
+    pub words: std::cell::RefCell<Vec<Rect>>,
 }
 
 impl Drawing<'_> {
@@ -651,12 +696,35 @@ impl Drawing<'_> {
         self.grid.nodes().map(|(n, at)| (n, self.drawn.get(&n).map_or(at, |(previewed, _)| *previewed)))
     }
 
-    pub fn spread(&self, e: Obj) -> (f64, f64) {
+    pub fn spread(&self, e: Obj) -> archforge_diagram::route::Lane {
         match &self.spreads {
             Some(spreads) => spreads.get(&e).copied(),
             None => self.grid.spread(e),
         }
-        .unwrap_or((0.5, 0.5))
+        .unwrap_or_default()
+    }
+
+    fn on_canvas(&self, area: Rect) -> archforge_diagram::Rect {
+        let ((x, y), (right, bottom)) = (self.view.to_canvas(area.min), self.view.to_canvas(area.max));
+        archforge_diagram::Rect::new(x, y, right - x, bottom - y)
+    }
+
+    pub fn covered(&self, e: Obj, area: Rect) -> bool {
+        let area = self.on_canvas(area);
+        let ends = [edge::SOURCE, edge::TARGET].map(|end| element_of(self.store, e, end));
+        let around = |n: Obj, at: &archforge_diagram::Rect| {
+            let holds = |(x, y): (f64, f64)| at.contains(x, y);
+            !ends.contains(&Some(n)) && ends.iter().flatten().all(|end| holds(self.model_rect(*end).center()))
+        };
+        self.grid.figures_in(&area).any(|(n, at)| !self.drawn.contains_key(&n) && !around(n, &at))
+            || self.drawn.iter().any(|(n, (at, _))| !around(*n, at) && self.outline(*n).meets(&area))
+    }
+
+    pub fn crossed(&self, e: Obj, area: Rect) -> bool {
+        let moved = |line: Obj| {
+            [edge::SOURCE, edge::TARGET].iter().any(|end| element_of(self.store, line, *end).is_some_and(|n| self.drawn.contains_key(&n)))
+        };
+        self.grid.lines_in(&self.on_canvas(area)).any(|line| line != e && !moved(line))
     }
 
     pub fn kinds_asked(&self) -> impl Iterator<Item = &'static dyn crate::kinds::DiagramKind> + '_ {
@@ -1400,6 +1468,60 @@ fn an_end_text_sits_thirty_along_its_line_and_a_long_one_clears_the_mark() {
     let (len, half) = mark_extent(EndMark::OpenArrow, 1.0);
     assert!(at.x - long.x / 2.0 >= len + 8.0, "its near edge clears the arrowhead: {at:?}");
     assert!(at.y - long.y / 2.0 >= half + 4.0, "and its wings: {at:?}");
+}
+
+#[cfg(test)]
+#[test]
+fn a_keyword_stands_beside_its_line_at_every_angle_and_length() {
+    let size = vec2(52.0, 14.0);
+    for (z, turn, length) in [0.5_f32, 1.0, 3.0].into_iter().flat_map(|z| (0..72).flat_map(move |k| [12.0, 60.0, 400.0].map(|length| (z, k, length))))
+    {
+        let (way, middle) = (egui::Vec2::angled((turn as f32 * 5.0).to_radians()), pos2(300.0, 200.0));
+        let line = [middle - way * length * z / 2.0, middle + way * length * z / 2.0];
+        let at = keyword_place(&line, size * z, z, &Surroundings::ALONE);
+        assert!(!crosses(at.expand(2.0 * z), line[0], line[1]), "{turn} {length} at {z}: {at:?}");
+        assert!(at.distance_to_pos(middle) <= 16.0 * z, "beside the middle, {turn} {length} at {z}: {at:?}");
+    }
+    let level = keyword_place(&[pos2(0.0, 50.0), pos2(200.0, 50.0)], size, 1.0, &Surroundings::ALONE);
+    assert_eq!(level, Rect::from_min_size(pos2(74.0, 30.0), size), "above the middle of a level one");
+    let upright = keyword_place(&[pos2(50.0, 200.0), pos2(50.0, 0.0)], size, 1.0, &Surroundings::ALONE);
+    assert_eq!(upright, Rect::from_min_size(pos2(58.0, 93.0), size), "to the right of an upright one");
+}
+
+#[cfg(test)]
+#[test]
+fn a_keyword_keeps_clear_of_bends_figures_and_other_lines_and_to_the_outer_side_of_two_lines() {
+    let size = vec2(52.0, 14.0);
+    let place = |points: &[Pos2], beside: f64, covered: &dyn Fn(Rect) -> bool, crossed: &dyn Fn(Rect) -> bool| {
+        keyword_place(points, size, 1.0, &Surroundings { beside, covered, crossed, words: &[] })
+    };
+    let no = |_: Rect| false;
+    for step in [4.0, 10.0, 24.0, 60.0] {
+        let bent = [pos2(0.0, 50.0), pos2(100.0, 50.0), pos2(100.0, 50.0 + step), pos2(200.0, 50.0 + step)];
+        let at = place(&bent, 0.0, &no, &no);
+        assert!(!bent.windows(2).any(|leg| crosses(at, leg[0], leg[1])), "a step of {step}: {at:?}");
+    }
+    let line = [pos2(0.0, 50.0), pos2(40.0, 50.0)];
+    let goals = [Rect::from_center_size(pos2(-60.0, 50.0), vec2(120.0, 60.0)), Rect::from_center_size(pos2(100.0, 50.0), vec2(120.0, 60.0))];
+    let covered = |at: Rect| goals.iter().any(|goal| goal.intersects(at));
+    let at = place(&line, 0.0, &covered, &no);
+    assert!(!covered(at) && (at.center().x - 20.0).abs() < 0.1 && at.bottom() > 0.0, "just above two goals close together: {at:?}");
+    let long = [pos2(0.0, 50.0), pos2(400.0, 50.0)];
+    let crossing = |at: Rect| crosses(at, pos2(100.0, -50.0), pos2(300.0, 150.0));
+    let at = place(&long, 0.0, &no, &crossing);
+    assert!(
+        !crossing(at) && ((at.bottom() - 44.0).abs() < 0.1 || (at.top() - 56.0).abs() < 0.1),
+        "along its line, off the one that crosses it: {at:?}"
+    );
+    for (beside, below) in [(12.0, true), (-12.0, false)] {
+        let at = place(&long, beside, &no, &no);
+        assert_eq!((at.center().y > 50.0, at.center().x), (below, 200.0), "{beside}: {at:?}");
+    }
+    let taken = place(&long, 0.0, &no, &no);
+    let other = keyword_place(&long, size, 1.0, &Surroundings { words: &[taken], ..Surroundings::ALONE });
+    assert!(!other.intersects(taken) && other.center().x == taken.center().x, "on the other side of a word that stands there: {other:?}");
+    let buried = place(&long, 0.0, &|_| true, &no);
+    assert_eq!(buried.center().x, 200.0, "where it always stood when nothing is free");
 }
 
 #[cfg(test)]

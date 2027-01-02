@@ -34,7 +34,13 @@ pub(crate) fn qualifier_boxes(
 
 pub(crate) fn stereotypes(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>, name: Option<Rect>, registry: &mut Registry, ui: &egui::Ui) {
     let Some(keyword) = line.figure.keyword.as_deref() else { return };
-    let at = canvas::line_keyword(paint, d.p, keyword, line.points, name, d.view.zoom);
+    let (covered, crossed) = (|at| d.covered(line.line, at), |at| d.crossed(line.line, at));
+    let beside = d.spread(line.line).beside;
+    let words = d.words.take();
+    let around = canvas::Surroundings { beside, covered: &covered, crossed: &crossed, words: &words };
+    let at = canvas::line_keyword(paint, d.p, keyword, line.points, name, d.view.zoom, &around);
+    d.words.replace(words);
+    d.words.borrow_mut().push(at);
     if let Ok(id) = d.store.uuid(line.line) {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.stereotypes"), "label", at);
     }

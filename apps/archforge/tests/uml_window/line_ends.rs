@@ -22,7 +22,7 @@ fn cross((a, b): (Pos2, Pos2), (c, d): (Pos2, Pos2)) -> bool {
     turn(a, b, c) * turn(a, b, d) < 0.0 && turn(c, d, a) * turn(c, d, b) < 0.0
 }
 
-fn off((a, b): (Pos2, Pos2), p: Pos2) -> f32 {
+pub(super) fn off((a, b): (Pos2, Pos2), p: Pos2) -> f32 {
     let along = b - a;
     let share = if along.length_sq() > 0.0 { ((p - a).dot(along) / along.length_sq()).clamp(0.0, 1.0) } else { 0.0 };
     p.distance(a + along * share)
@@ -117,7 +117,7 @@ pub(super) fn meets(h: &Window, line: &[Pos2], ends: [&str; 2], what: &str) {
     }
 }
 
-fn shown(h: &Window, d: &str, edge: &str) -> (Vec<Pos2>, [String; 2]) {
+pub(super) fn shown(h: &Window, d: &str, edge: &str) -> (Vec<Pos2>, [String; 2]) {
     let s = h.state().session.as_ref().unwrap();
     let (store, canvas) = (s.doc(), &h.state().canvas);
     let of = |of: &str| store.by_uuid(id(of)).unwrap();

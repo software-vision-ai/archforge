@@ -18,12 +18,12 @@ use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
 pub(super) const TOOL: &str = "workspace.tools.relationship";
-const KINDS: &str = "workspace.tools.relationship-kinds";
-const HINT: &str = "workspace.canvas.gestureHint";
+pub(super) const KINDS: &str = "workspace.tools.relationship-kinds";
+pub(super) const HINT: &str = "workspace.canvas.gestureHint";
 const ALREADY: &str = "These two are associated already";
 const TO_GOAL: &str = "Drop the line on a use case";
 const TO_ACTOR: &str = "Drop the line on an actor";
-const LONG: &str = "Member of the reading club for the children of the northern district who has paid the fee for this year";
+pub(super) const LONG: &str = "Member of the reading club for the children of the northern district who has paid the fee for this year";
 
 pub(super) type Names = BTreeMap<&'static str, String>;
 
@@ -56,7 +56,7 @@ pub(super) fn lending(theme: ThemeKind, size: egui::Vec2) -> Lending {
     Lending { h, made, nodes, d }
 }
 
-fn edges(h: &mut Window, d: &str) -> Vec<Json> {
+pub(super) fn edges(h: &mut Window, d: &str) -> Vec<Json> {
     agent(h, "diagram.get", json!({ "diagram": d }))["edges"].as_array().unwrap().clone()
 }
 
@@ -65,13 +65,13 @@ fn associations(h: &Window) -> Vec<Obj> {
     st.alive().filter(|o| st.class_of(*o).ok() == Some(u::ASSOCIATION)).collect()
 }
 
-fn joined(h: &Window, a: &str) -> (String, String) {
+pub(super) fn joined(h: &Window, a: &str) -> (String, String) {
     let st = doc(h);
     let (from, to) = u::figures::ends(st, st.by_uuid(id(a)).unwrap()).unwrap();
     (archforge_core::name_of(st, from), archforge_core::name_of(st, to))
 }
 
-fn text(v: &Json) -> String {
+pub(super) fn text(v: &Json) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
@@ -80,7 +80,7 @@ pub(super) fn on(h: &Window, node: &str) -> Pos2 {
     if ids(h).contains(&name_id(node)) { egui::pos2(card.center().x, card.top() + card.height() * 0.45) } else { card.center() }
 }
 
-fn arm(h: &mut Window) {
+pub(super) fn arm(h: &mut Window) {
     press(h, TOOL);
     assert_eq!(h.state().canvas.tool, Tool::Connect("relationship"));
 }
@@ -152,7 +152,7 @@ fn the_tool_is_taken_by_keys_alone() {
     }
 }
 
-fn relate(h: &mut Window, from: &str, to: &str) {
+pub(super) fn relate(h: &mut Window, from: &str, to: &str) {
     arm(h);
     let (from, to) = (on(h, from), on(h, to));
     drag(h, from, to);
@@ -176,7 +176,7 @@ pub(super) fn painted_paths(h: &Window) -> Vec<(Vec<Pos2>, f32, egui::Color32)> 
     out
 }
 
-fn armed_by(h: &mut Window, way: usize) {
+pub(super) fn armed_by(h: &mut Window, way: usize) {
     h.state_mut().canvas.tool = Tool::Select;
     h.run();
     match way {
@@ -464,11 +464,11 @@ pub(super) fn lent(l: &mut Lending) -> (String, String) {
     associated(&mut l.h, &d, (&made["Member"], &made["Lend a book"]), [&nodes["Member"], &nodes["Lend a book"]])
 }
 
-fn end_handle(h: &Window, end: &str) -> Pos2 {
+pub(super) fn end_handle(h: &Window, end: &str) -> Pos2 {
     rect_of(h, &format!("workspace.canvas.line-end.{end}")).center()
 }
 
-fn middle(points: &[Pos2]) -> Pos2 {
+pub(super) fn middle(points: &[Pos2]) -> Pos2 {
     let (a, b) = points.windows(2).map(|w| (w[0], w[1])).max_by(|a, b| a.0.distance(a.1).total_cmp(&b.0.distance(b.1))).unwrap();
     a + (b - a) / 2.0
 }
@@ -967,7 +967,7 @@ fn a_line_is_used_as_a_line_between_classes() {
     });
 }
 
-fn drawn_again(h: &mut Window, d: &str, edge: &str) {
+pub(super) fn drawn_again(h: &mut Window, d: &str, edge: &str) {
     select(h, &[]);
     drawn(h, d, edge);
 }
