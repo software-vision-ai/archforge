@@ -24,6 +24,7 @@ mod boundary_lines;
 mod canvas;
 mod chat;
 mod choose_system;
+mod choose_system_paths;
 mod components;
 mod context_removed;
 mod diagrams_list;

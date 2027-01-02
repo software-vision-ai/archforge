@@ -60,8 +60,9 @@ person can do instead where the name is taken. The System boundary tool, `uml_sy
 `UmlState::system`; that menu and the classifier tool's are one, `uml_tool_menu`. Its first choice, Existing system, opens the dialog
 `uml_choose`, which lists elements of the model by their paths and picks one: whoever opens it implements `Choice`, its words, the
 elements it offers, when it is over and what a pick does, and hands it to `uml_choose::open`. What is reached in it is an element, whatever
-an agent adds or removes beside it, and two paths cut to the same words keep the parts that tell them apart. It reads the names anew when
-the model or the language changes, and builds what a row shows only for the rows in sight. The form's name,
+an agent adds or removes beside it, and no two rows with different paths read the same as far as a row has room: it tells `ux::cut_around`
+which parts tell a row from others and which names those have there. It reads the names anew when the model or the language changes, and
+builds what a row shows only for the rows in sight. The form's name,
 suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one

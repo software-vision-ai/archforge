@@ -81,7 +81,7 @@ impl OwnerNames {
         read
     }
 
-    pub fn rows(uis: &[&'static dyn NotationUi], store: &Store, owners: Vec<Obj>, face: fn(&Store, Obj) -> OwnerFace) -> OwnerNames {
+    pub fn rows(uis: &[&'static dyn NotationUi], store: &Store, owners: Vec<Obj>, face: impl Fn(&Store, Obj) -> OwnerFace) -> OwnerNames {
         OwnerNames::told_apart(uis, store, owners, Some(face)).0
     }
 
@@ -89,10 +89,10 @@ impl OwnerNames {
         uis: &[&'static dyn NotationUi],
         store: &Store,
         owners: Vec<Obj>,
-        face: Option<fn(&Store, Obj) -> OwnerFace>,
+        face: Option<impl Fn(&Store, Obj) -> OwnerFace>,
     ) -> (OwnerNames, Vec<String>) {
         let mut read = OwnerNames::default();
-        let mut places = HashMap::new();
+        let mut places = HashMap::with_capacity(owners.len());
         for o in owners {
             let Ok(id) = store.uuid(o) else { continue };
             let Some(step) = (match face {
@@ -104,7 +104,7 @@ impl OwnerNames {
             }) else {
                 continue;
             };
-            let face = face.map(|face| {
+            let face = face.as_ref().map(|face| {
                 let shown = face(store, o);
                 let word = read.words.iter().position(|word| *word == shown.word).unwrap_or_else(|| {
                     read.words.push(shown.word);

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
 
 pub use archforge_diagram::figure::PATH_SEP;
 use archforge_mof::{Obj, Store, Uuid};
@@ -890,6 +891,7 @@ pub struct MenuList<'a> {
     pub ids: &'a [Uuid],
     pub row: &'a dyn Fn(usize) -> Option<ListRow>,
     pub telling: &'a dyn Fn(usize) -> Vec<usize>,
+    pub beside: &'a dyn Fn(usize, usize) -> Vec<&'a str>,
     pub none: &'a str,
     pub off: bool,
 }
@@ -1143,6 +1145,8 @@ fn pressed_outside(ui: &egui::Ui, inside: &[Rect]) -> bool {
 }
 
 const MENU_ROW: f32 = 30.0;
+const READABLE: f32 = 48.0;
+const WHOLE_PATH: f32 = 320.0;
 const FILTER_LINE: f32 = 24.0;
 const TICK: f32 = 22.0;
 const ROW_ICON: f32 = 24.0;
@@ -1291,6 +1295,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     let shown = first..first.saturating_add(in_sight).min(count);
     let nths =
         cx.panels.menu_ordinals.as_ref().filter(|o| o.menu == id).and_then(|o| o.nth.get(shown.clone())).map(<[usize]>::to_vec).unwrap_or_default();
+    let measured: RefCell<std::collections::HashMap<String, f32>> = RefCell::default();
     for i in shown {
         let listed = list.and_then(|list| (list.row)(i));
         let item = listed.as_ref().map(|row| row.parts.join(PATH_SEP)).or_else(|| items.get(i).cloned()).unwrap_or_default();
@@ -1339,14 +1344,21 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         if let Some(g) = mark {
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
         }
-        let width = |t: &str| ux::galley(&paint, t, types::SMALL, p.text, None).size().x;
+        let width = |t: &str| {
+            let known = measured.borrow().get(t).copied();
+            known.unwrap_or_else(|| {
+                let wide = ux::galley(&paint, t, types::SMALL, p.text, None).size().x;
+                measured.borrow_mut().insert(t.to_owned(), wide);
+                wide
+            })
+        };
         let fits = |t: &str, room: f32| width(t) <= room;
         let mut folded = false;
         let parts = listed.as_ref().map(|row| row.parts.as_slice()).or_else(|| item_parts.get(i).map(Vec::as_slice));
         let shown = match parts.filter(|parts| !parts.is_empty()) {
             Some(parts) => {
                 let (shown, cut) = match list {
-                    Some(list) => ux::cut_around(parts, PATH_SEP, || (list.telling)(i), room, width),
+                    Some(list) => ux::cut_around(parts, PATH_SEP, || (list.telling)(i), |part| (list.beside)(i, part), room, READABLE, width),
                     None => ux::cut_front(parts, PATH_SEP, |t| fits(t, room)),
                 };
                 folded |= cut;
@@ -1374,12 +1386,17 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             let at = if notes_at == NotesAt::End { (text_at + room - width).max(left) } else { left };
             ux::text(&paint, pos2(at, text_top), &n, types::SMALL, p.text_muted, Some(rest));
         }
-        let resp = if folded {
-            let whole = match note {
-                Some(n) => fmt(&tr("{name} · {where}"), &[("name", &item), ("where", n)]),
-                None => item.clone(),
-            };
-            resp.on_hover_text(whole)
+        let whole = || match note {
+            Some(n) => fmt(&tr("{name} · {where}"), &[("name", &item), ("where", n)]),
+            None => item.clone(),
+        };
+        let resp = if folded && list.is_some() && reached == Some(i) {
+            let room = (ui.ctx().content_rect().right() - r.right() - 28.0).clamp(MENU_ROW, WHOLE_PATH);
+            let hint = egui::Popup::from_response(&resp).kind(egui::PopupKind::Tooltip).align(egui::RectAlign::RIGHT_START);
+            hint.align_alternatives(&[egui::RectAlign::RIGHT_END, egui::RectAlign::RIGHT]).width(room).show(|ui| ui.label(whole()));
+            resp
+        } else if folded {
+            resp.on_hover_text(whole())
         } else {
             resp
         };

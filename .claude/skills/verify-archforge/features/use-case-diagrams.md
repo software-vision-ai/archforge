@@ -373,10 +373,12 @@ that own use cases and offer them.
   Existing system, New class and New component; the three are in the Model menu too. The tool keeps the choice, also on
   another diagram and after undo, shows its icon and says it in its name, "System boundary: New class". Escape before the
   click puts it down. A click with Existing system opens Choose a system: every class and component the diagram may show
-  (UC-35), each with its icon, its whole path and its kind, in the order of Models. A path too long for its row keeps the
-  parts that tell it from another one and is whole on hover and for a screen reader. Typing looks in the path and in the kind, whatever
-  the case; nothing found and nothing there each say so and what to do. The arrows, Page Up and Page Down go through the
-  list and Enter picks; what is reached is an element, whatever an agent adds or removes above it. Picking places the
+  (UC-35), each with its icon, its whole path and its kind, in the order of Models. In a path too long for its row the
+  owners and the name are cut in their middle, and no two rows read the same: what tells one from another stays, as far
+  as the row has room. The whole path stands beside the dialog for the row that is reached, and on hover and for a screen
+  reader for every row. Typing looks in the path and in the kind, whatever the case; nothing found and nothing there each
+  say so and what to do. The arrows, Page Up and Page Down go through the list and Enter picks; what is reached is an
+  element, whatever an agent adds or removes above it, and once it is removed itself nothing is reached. Picking places the
   boundary round the click, selected, in one undo step, or selects the one that is there and brings it into view. New
   class and New component open the form of UC-24 for a class or a component: whatever UC-24 says of the tool, the name,
   the refusals, the keys, the list, an agent beside it and a model that takes another's place holds here too. A name that
@@ -1034,6 +1036,9 @@ package.
     opens and waits, and nothing is placed. Double click a row, and Create in the form, with the pointer over a boundary
     of the diagram: one boundary more, and no name is open behind the dialog. A double click on the boundary's name
     opens it, and one in the field Name marks a word.
+  - Two packages with long names that differ only in the middle, in one a class and in the other a component of the same
+    name, and two classes such as `Self-service kiosk 1 for returning books` and `… 2 for …`: no two rows read the same,
+    and the whole path of the row that Down reaches stands beside the dialog.
 
 ## Gotchas
 

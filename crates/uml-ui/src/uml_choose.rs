@@ -1,3 +1,5 @@
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::hash::{BuildHasher, RandomState};
 
 use archforge_engine::Revision;
@@ -6,7 +8,8 @@ use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::dialog::{self, LINE_AT};
 use archforge_shell_api::i18n::{language, tr};
-use archforge_shell_api::owner_names::{Face, Offer, OwnerNames};
+use archforge_shell_api::kinds::OwnerFace;
+use archforge_shell_api::owner_names::{Face, OwnerNames};
 use archforge_shell_api::panels::{self, ListRow, MenuKept, MenuList, filter_field_in, menu_list_height};
 use archforge_shell_api::search::{Folded, Typed, fold, starts};
 use archforge_shell_api::widgets::{self, egui_id};
@@ -61,10 +64,54 @@ impl Choosing {
 #[derive(Debug, Default)]
 struct Offered {
     names: OwnerNames,
-    ends: Vec<u64>,
+    paths: Paths,
     folded: Vec<Folded>,
     read_for: Option<(Revision, &'static str)>,
     left: Option<Left>,
+}
+
+#[derive(Debug, Default)]
+struct Paths {
+    hashes: Vec<u64>,
+    ends: Vec<usize>,
+    of_each_name: OnceCell<Vec<(u64, usize)>>,
+}
+
+impl Paths {
+    fn read(names: &OwnerNames) -> Paths {
+        let hashed = RandomState::new();
+        let steps: Vec<u64> = names.steps.iter().map(|step| hashed.hash_one(step.name.as_str())).collect();
+        let mut paths = Paths::default();
+        for offer in &names.offers {
+            let mut step = Some(offer.step);
+            while let Some(at) = step {
+                let told = offer.told(at).map(|said| hashed.hash_one(said));
+                paths.hashes.extend(told.or_else(|| steps.get(at).copied()));
+                step = names.steps.get(at).and_then(|step| step.up);
+            }
+            paths.ends.push(paths.hashes.len());
+        }
+        paths
+    }
+
+    fn get(&self, i: usize) -> Option<&[u64]> {
+        let from = i.checked_sub(1).map_or(Some(0), |before| self.ends.get(before).copied())?;
+        self.hashes.get(from..*self.ends.get(i)?)
+    }
+
+    fn each(&self) -> impl Iterator<Item = &[u64]> {
+        let mut from = 0;
+        self.ends.iter().filter_map(move |end| self.hashes.get(std::mem::replace(&mut from, *end)..*end))
+    }
+
+    fn of_each_name(&self) -> &[(u64, usize)] {
+        self.of_each_name.get_or_init(|| {
+            let mut names: Vec<(u64, usize)> = self.each().enumerate().filter_map(|(i, path)| Some((*path.first()?, i))).collect();
+            names.sort_unstable();
+            names.dedup_by_key(|(hash, _)| *hash);
+            names
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -90,9 +137,7 @@ impl Offered {
             return;
         }
         self.names = names();
-        let hashed = RandomState::new();
-        let end = |offer: &Offer| hashed.hash_one((offer.face.as_ref().map(|face| face.word), self.names.name(offer, offer.step)));
-        self.ends = self.names.offers.iter().map(end).collect();
+        self.paths = Paths::read(&self.names);
         self.folded.clear();
         self.left.iter_mut().for_each(|left| left.old = true);
         self.read_for = now;
@@ -122,18 +167,24 @@ impl Offered {
     }
 
     fn telling(&self, i: usize) -> Vec<usize> {
-        let (Some(offer), Some(end)) = (self.names.offers.get(i), self.ends.get(i)) else { return Vec::new() };
-        let long = self.names.names_up(offer).count();
-        let mut parts = Vec::new();
-        for (other, _) in self.names.offers.iter().zip(&self.ends).filter(|(_, other)| *other == end) {
-            let same = self.names.names_up(offer).zip(self.names.names_up(other)).take_while(|(own, theirs)| own == theirs).count();
-            if let Some(part) = long.checked_sub(same + 1)
-                && !parts.contains(&part)
-            {
-                parts.push(part);
-            }
+        let Some(own) = self.paths.get(i) else { return Vec::new() };
+        let mut telling = vec![false; own.len()];
+        for path in self.paths.each().filter(|path| path.first() == own.first()) {
+            let same = own.iter().zip(path).take_while(|(own, theirs)| own == theirs).count();
+            telling.get_mut(same).into_iter().for_each(|tells| *tells = true);
         }
-        parts
+        telling.iter().rev().enumerate().filter_map(|(part, tells)| tells.then_some(part)).collect()
+    }
+
+    fn beside(&self, i: usize, part: usize) -> Vec<&str> {
+        let Some((own, depth)) = self.paths.get(i).and_then(|own| Some((own, own.len().checked_sub(part + 1)?))) else { return Vec::new() };
+        let name = |other: usize| Some(self.names.names_up(self.names.offers.get(other)?).nth(depth).unwrap_or_default());
+        if depth == 0 {
+            let others = self.paths.of_each_name().iter().filter(|(hash, _)| own.first() != Some(hash));
+            return others.filter_map(|(_, other)| name(*other)).collect();
+        }
+        let there = |path: &[u64]| path.get(..depth) == own.get(..depth) && path.get(depth) != own.get(depth);
+        self.paths.each().enumerate().filter(|(_, path)| there(path)).filter_map(|(other, _)| name(other)).collect()
     }
 
     fn draw(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, by: &Listed<'_>) -> Option<Uuid> {
@@ -154,7 +205,8 @@ impl Offered {
             Some(ListRow { icon: Some(face.icon), parts: self.names.path(offer), note: self.names.word(face).to_string() })
         };
         let telling = |i: usize| left.of.get(i).map(|i| self.telling(*i)).unwrap_or_default();
-        let picked = panels::menu_list_cx(cx, ui, p, r, id, MenuList { ids: &left.ids, row: &row, telling: &telling, none, off });
+        let beside = |i: usize, part: usize| left.of.get(i).map(|i| self.beside(*i, part)).unwrap_or_default();
+        let picked = panels::menu_list_cx(cx, ui, p, r, id, MenuList { ids: &left.ids, row: &row, telling: &telling, beside: &beside, none, off });
         if let Some(row) = panels::menu_active(cx.panels, id) {
             ui.ctx().accesskit_node_builder(field, |node| node.set_active_descendant(row.accesskit_id()));
         }
@@ -176,6 +228,11 @@ pub(crate) fn open(cx: &mut Ctx, choice: Box<dyn Choice>) {
     }
 }
 
+fn one_face_a_class() -> impl Fn(&Store, Obj) -> OwnerFace {
+    let faces = RefCell::new(BTreeMap::new());
+    move |store, o| faces.borrow_mut().entry(store.class_of(o).ok()).or_insert_with(|| face(store, o)).clone()
+}
+
 pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     let Some(session) = cx.session.as_ref() else { return };
     let Some(mut open) = uml_mut(cx.notation_states).and_then(|uml| uml.choosing.take()) else { return };
@@ -183,7 +240,7 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         cx.canvas.notice = Some(why);
         return close(ui);
     }
-    open.list.follow(session.token(), || OwnerNames::rows(cx.notation_uis, session.doc(), open.choice.offered(session.doc()), face));
+    open.list.follow(session.token(), || OwnerNames::rows(cx.notation_uis, session.doc(), open.choice.offered(session.doc()), one_face_a_class()));
     let window = ui.ctx().content_rect();
     let (p, id, words) = (*p, open.choice.id(), open.choice.words());
     let area = egui::Area::new(egui_id(id)).role(egui::accesskit::Role::Dialog).accessible_name(words.title.as_str());

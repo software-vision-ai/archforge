@@ -1,9 +1,10 @@
+mod cut;
 pub mod icons;
 mod raster;
 
-use std::borrow::Cow;
-
 use egui::{Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
+
+pub use cut::cut_around;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Colour(Color32);
@@ -507,64 +508,6 @@ pub fn cut_front<S: AsRef<str>>(parts: &[S], sep: &str, fits: impl Fn(&str) -> b
     (parts.last().map(|p| p.as_ref().to_owned()).unwrap_or_default(), true)
 }
 
-pub fn cut_around<S: AsRef<str>>(
-    parts: &[S],
-    sep: &str,
-    telling: impl FnOnce() -> Vec<usize>,
-    room: f32,
-    width: impl Fn(&str) -> f32,
-) -> (String, bool) {
-    let last = parts.len().saturating_sub(1);
-    let read = |shown: &[usize], most: usize| {
-        let mut said: Vec<Cow<str>> = Vec::new();
-        for (i, part) in parts.iter().enumerate() {
-            if shown.contains(&i) {
-                said.push(shortened(part.as_ref(), most));
-            } else if i == 0 || shown.contains(&(i - 1)) {
-                said.push("…".into());
-            }
-        }
-        said
-    };
-    let near = |said: &[Cow<str>]| said.iter().map(|part| width(part)).sum::<f32>() + width(sep) * said.len().saturating_sub(1) as f32 <= room;
-    let fits = |said: &[Cow<str>]| near(said) && width(&said.join(sep)) <= room;
-    let whole = read(&(0..parts.len()).collect::<Vec<usize>>(), usize::MAX);
-    if fits(&whole) {
-        return (whole.join(sep), false);
-    }
-    let telling = telling();
-    let mut shown: Vec<usize> = telling.iter().copied().chain([last]).collect();
-    let mut set = read(&shown, usize::MAX);
-    if !fits(&set) {
-        let sizes: Vec<usize> = (1..=parts.iter().map(|part| part.as_ref().chars().count()).max().unwrap_or(1)).collect();
-        let most = sizes.partition_point(|most| near(&read(&shown, *most)));
-        let most = (1..=most).rev().find(|most| fits(&read(&shown, *most))).unwrap_or(1);
-        return (read(&shown, most).join(sep), true);
-    }
-    for i in (0..last).rev().filter(|i| !telling.contains(i)) {
-        shown.push(i);
-        let more = read(&shown, usize::MAX);
-        if !fits(&more) {
-            break;
-        }
-        set = more;
-    }
-    (set.join(sep), true)
-}
-
-fn shortened(name: &str, most: usize) -> Cow<'_, str> {
-    let letters: Vec<char> = name.chars().collect();
-    if letters.len() <= most {
-        return name.into();
-    }
-    let apart =
-        |at: &usize| letters.get(*at).is_none_or(|next| !crate::search::joins(at.checked_sub(1).and_then(|i| letters.get(i)).copied(), *next));
-    let kept = most.saturating_sub(1);
-    let start = (0..=kept.div_ceil(2)).rev().find(apart).unwrap_or(0);
-    let end = (letters.len() - kept / 2..=letters.len()).find(apart).unwrap_or(letters.len());
-    letters.iter().take(start).chain(&['…']).chain(letters.iter().skip(end)).copied().collect()
-}
-
 #[allow(clippy::too_many_arguments, reason = "a path is drawn as text_mid draws, from its parts and their separator")]
 pub fn text_mid_front<S: AsRef<str>>(
     painter: &egui::Painter,
@@ -661,39 +604,6 @@ mod tests {
         let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| draw(&ui.ctx().layer_painter(egui::LayerId::background())));
         output.textures_delta.clear();
         output.shapes.iter().map(|s| s.shape.visual_bounding_rect()).collect()
-    }
-
-    #[test]
-    fn a_path_cut_around_what_tells_it_apart_keeps_that_and_its_end() {
-        let letters = |t: &str| t.chars().count() as f32;
-        let cut = |path: &str, telling: &[usize], wide: usize| {
-            let parts: Vec<&str> = path.split('/').collect();
-            let (shown, cut) = cut_around(&parts, "/", || telling.to_vec(), wide as f32, letters);
-            assert!(letters(&shown) <= wide as f32 && cut == (shown != path), "{shown}, {wide} wide");
-            shown
-        };
-        let path = "Shop/North/Services/Front/Kiosk";
-        for (telling, wide, shown) in [
-            (&[][..], 31, path),
-            (&[], 30, "…/North/Services/Front/Kiosk"),
-            (&[], 13, "…/Front/Kiosk"),
-            (&[], 12, "…/Kiosk"),
-            (&[1], 30, "…/North/Services/Front/Kiosk"),
-            (&[1], 27, "…/North/…/Front/Kiosk"),
-            (&[1], 15, "…/North/…/Kiosk"),
-            (&[1], 13, "…/No…h/…/Ki…k"),
-            (&[0], 20, "Shop/…/Front/Kiosk"),
-            (&[0, 3], 18, "Shop/…/Front/Kiosk"),
-            (&[], 5, "…/K…k"),
-        ] {
-            assert_eq!(cut(path, telling, wide), shown, "{telling:?}, {wide}");
-        }
-        assert_eq!(cut("Registration of visitors, north", &[], 11), "Regis…north");
-        assert_eq!(cut("か\u{3099}か\u{3099}か\u{3099}か\u{3099}", &[], 6), "か\u{3099}…か\u{3099}");
-        assert_eq!(cut_around(&["Kiosk"], "/", Vec::new, 0.0, letters), ("…".into(), true));
-        assert_eq!(cut_around::<&str>(&[], "/", Vec::new, 0.0, letters), (String::new(), false));
-        let joins = |t: &str| letters(t) + if t.contains('/') { 1.0 } else { 0.0 };
-        assert_eq!(cut_around(&["Shop", "Kiosk"], "/", || vec![0], 10.0, joins), ("Shop/Ki…k".into(), true), "the whole row is measured");
     }
 
     #[test]

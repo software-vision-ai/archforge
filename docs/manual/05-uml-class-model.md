@@ -2740,10 +2740,11 @@ one it is: a click on the tool takes the same choice again.
 <!-- picture: workspace-system-kinds light | The System boundary tool's menu over a use case diagram: Existing system, chosen, New class and New component, each with its icon -->
 
 **Existing system** opens **Choose a system** when you click the canvas. The list shows every class and component that
-may stand on this diagram, each by its whole path and its kind. Where a path is too long for its row, the parts that
-tell two rows apart stay in sight, and the pointer on the row shows it whole. Type part of a name, of a package or of
-the kind to shorten the list. Click a row, or reach it with the arrow keys, Page Up and Page Down and press Enter, and
-its boundary is placed, as one undo step. When the diagram shows that system already, nothing is added: the boundary
+may stand on this diagram, each by its whole path and its kind. Where a path is too long for its row, long names are cut
+in the middle, and what tells two rows apart stays in sight. Beside the dialog stands the whole path of the row that is
+highlighted, and the pointer on any other row shows that one whole. Type part of a name, of a package or of the kind to
+shorten the list. Click a row, or reach it with the arrow keys, Page Up and Page Down and press Enter, and its boundary
+is placed, as one undo step. When the diagram shows that system already, nothing is added: the boundary
 that is there is selected and brought into view. Escape, or a click beside the dialog, closes it and changes nothing.
 
 <!-- picture: workspace-choose-system dark | Choose a system over a use case diagram: the field Find a system, and under it the classes Desk and Kiosk and the component Member services, each with its icon, its path and its kind -->
