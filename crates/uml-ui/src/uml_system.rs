@@ -3,16 +3,14 @@ use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::DiagramKind;
-use archforge_shell_api::notation_ui::{NotationStates, NotationUi};
+use archforge_shell_api::notation_ui::NotationStates;
 use egui::Rect;
 
 use crate::uml_choose::{self, Choice, Words};
 use crate::uml_new_element;
-use crate::uml_panel::OwnerRow;
 use crate::uml_state::{uml, uml_mut};
 use crate::uml_tool_menu::{self, Row, ToolMenu};
 use crate::uml_use_case::UmlUseCaseKind;
-use crate::uml_use_cases::owner_rows;
 use crate::ux::{Icon, Palette, icons};
 
 pub const TOOL: &str = "system-boundary";
@@ -118,8 +116,8 @@ impl Choice for Existing {
         }
     }
 
-    fn rows(&self, uis: &[&'static dyn NotationUi], store: &Store) -> Vec<OwnerRow> {
-        store.by_uuid(self.diagram).map(|d| owner_rows(uis, store, archforge_uml::contexts::systems(store, d))).unwrap_or_default()
+    fn offered(&self, store: &Store) -> Vec<Obj> {
+        store.by_uuid(self.diagram).map(|d| archforge_uml::contexts::systems(store, d)).unwrap_or_default()
     }
 
     fn over(&self, store: &Store) -> Option<String> {

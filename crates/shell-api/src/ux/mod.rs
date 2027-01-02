@@ -507,7 +507,13 @@ pub fn cut_front<S: AsRef<str>>(parts: &[S], sep: &str, fits: impl Fn(&str) -> b
     (parts.last().map(|p| p.as_ref().to_owned()).unwrap_or_default(), true)
 }
 
-pub fn cut_around<S: AsRef<str>>(parts: &[S], sep: &str, telling: &[usize], fits: impl Fn(&str) -> bool) -> (String, bool) {
+pub fn cut_around<S: AsRef<str>>(
+    parts: &[S],
+    sep: &str,
+    telling: impl FnOnce() -> Vec<usize>,
+    room: f32,
+    width: impl Fn(&str) -> f32,
+) -> (String, bool) {
     let last = parts.len().saturating_sub(1);
     let read = |shown: &[usize], most: usize| {
         let mut said: Vec<Cow<str>> = Vec::new();
@@ -518,17 +524,22 @@ pub fn cut_around<S: AsRef<str>>(parts: &[S], sep: &str, telling: &[usize], fits
                 said.push("…".into());
             }
         }
-        said.join(sep)
+        said
     };
+    let near = |said: &[Cow<str>]| said.iter().map(|part| width(part)).sum::<f32>() + width(sep) * said.len().saturating_sub(1) as f32 <= room;
+    let fits = |said: &[Cow<str>]| near(said) && width(&said.join(sep)) <= room;
     let whole = read(&(0..parts.len()).collect::<Vec<usize>>(), usize::MAX);
     if fits(&whole) {
-        return (whole, false);
+        return (whole.join(sep), false);
     }
+    let telling = telling();
     let mut shown: Vec<usize> = telling.iter().copied().chain([last]).collect();
     let mut set = read(&shown, usize::MAX);
     if !fits(&set) {
         let sizes: Vec<usize> = (1..=parts.iter().map(|part| part.as_ref().chars().count()).max().unwrap_or(1)).collect();
-        return (read(&shown, sizes.partition_point(|most| fits(&read(&shown, *most))).max(1)), true);
+        let most = sizes.partition_point(|most| near(&read(&shown, *most)));
+        let most = (1..=most).rev().find(|most| fits(&read(&shown, *most))).unwrap_or(1);
+        return (read(&shown, most).join(sep), true);
     }
     for i in (0..last).rev().filter(|i| !telling.contains(i)) {
         shown.push(i);
@@ -538,7 +549,7 @@ pub fn cut_around<S: AsRef<str>>(parts: &[S], sep: &str, telling: &[usize], fits
         }
         set = more;
     }
-    (set, true)
+    (set.join(sep), true)
 }
 
 fn shortened(name: &str, most: usize) -> Cow<'_, str> {
@@ -654,11 +665,11 @@ mod tests {
 
     #[test]
     fn a_path_cut_around_what_tells_it_apart_keeps_that_and_its_end() {
+        let letters = |t: &str| t.chars().count() as f32;
         let cut = |path: &str, telling: &[usize], wide: usize| {
             let parts: Vec<&str> = path.split('/').collect();
-            let fits = |t: &str| t.chars().count() <= wide;
-            let (shown, cut) = cut_around(&parts, "/", telling, fits);
-            assert!(fits(&shown) && cut == (shown != path), "{shown}, {wide} wide");
+            let (shown, cut) = cut_around(&parts, "/", || telling.to_vec(), wide as f32, letters);
+            assert!(letters(&shown) <= wide as f32 && cut == (shown != path), "{shown}, {wide} wide");
             shown
         };
         let path = "Shop/North/Services/Front/Kiosk";
@@ -679,8 +690,10 @@ mod tests {
         }
         assert_eq!(cut("Registration of visitors, north", &[], 11), "Regis…north");
         assert_eq!(cut("か\u{3099}か\u{3099}か\u{3099}か\u{3099}", &[], 6), "か\u{3099}…か\u{3099}");
-        assert_eq!(cut_around(&["Kiosk"], "/", &[], |_| false), ("…".into(), true));
-        assert_eq!(cut_around::<&str>(&[], "/", &[], |_| true), (String::new(), false));
+        assert_eq!(cut_around(&["Kiosk"], "/", Vec::new, 0.0, letters), ("…".into(), true));
+        assert_eq!(cut_around::<&str>(&[], "/", Vec::new, 0.0, letters), (String::new(), false));
+        let joins = |t: &str| letters(t) + if t.contains('/') { 1.0 } else { 0.0 };
+        assert_eq!(cut_around(&["Shop", "Kiosk"], "/", || vec![0], 10.0, joins), ("Shop/Ki…k".into(), true), "the whole row is measured");
     }
 
     #[test]

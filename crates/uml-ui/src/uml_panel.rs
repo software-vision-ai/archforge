@@ -811,7 +811,6 @@ struct Left {
     notes: Vec<String>,
     refused: Vec<bool>,
     icons: Vec<&'static ux::Icon>,
-    telling: Vec<Vec<usize>>,
 }
 
 #[derive(Debug, Default)]
@@ -819,17 +818,7 @@ pub(crate) struct OwnerList {
     rows: Vec<OwnerRow>,
     read_for: Option<(Revision, &'static str)>,
     folded: HashMap<String, Folded>,
-    telling: Vec<Vec<usize>>,
     narrowed: Option<(String, Left)>,
-    listed: Option<(String, Vec<String>)>,
-}
-
-pub(crate) struct Listed<'a> {
-    pub id: &'a str,
-    pub field: egui::Id,
-    pub typed: &'a str,
-    pub none: &'a str,
-    pub off: bool,
 }
 
 impl OwnerList {
@@ -846,7 +835,6 @@ impl OwnerList {
             self.folded.clear();
         }
         self.rows = rows();
-        self.telling.clear();
         self.narrowed = None;
         self.read_for = Some(now);
     }
@@ -864,7 +852,7 @@ impl OwnerList {
         }
         let found = |row: &&OwnerRow| wanted.in_folded(&row.texts().filter_map(|text| self.folded.get(text)).collect::<Vec<_>>());
         let mut left = Left::default();
-        for (i, row) in self.rows.iter().enumerate().filter(|(_, row)| found(row)) {
+        for row in self.rows.iter().filter(found) {
             left.of.push(row.id);
             left.ids.push(row.id.to_string());
             left.items.push(row.path.join(PATH_SEP));
@@ -872,48 +860,8 @@ impl OwnerList {
             left.notes.push(widgets::row_name(row.notes()));
             left.refused.push(row.why.is_some());
             left.icons.extend(row.face.as_ref().map(|face| face.icon));
-            left.telling.extend(self.telling.get(i).cloned());
         }
         left
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    pub(crate) fn listed(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, by: &Listed<'_>) -> Option<Uuid> {
-        let Listed { id, field, typed, none, off } = *by;
-        if self.telling.is_empty() {
-            self.telling = telling(&self.rows);
-        }
-        if self.narrowed.as_ref().is_none_or(|(narrowed, _)| narrowed != typed) {
-            let left = self.left(typed);
-            match self.listed.take().filter(|(before, _)| before == typed) {
-                Some((_, before)) => panels::menu_list_changed(cx.panels, id, r.height(), &before, &left.ids),
-                None => panels::menu_reach(cx.panels, id, (!left.of.is_empty()).then_some(0)),
-            }
-            self.listed = Some((typed.to_string(), left.ids.clone()));
-            self.narrowed = Some((typed.to_string(), left));
-        }
-        let (_, left) = self.narrowed.as_ref()?;
-        let list = panels::Filtered {
-            items: &left.items,
-            ids: &left.ids,
-            item_parts: &left.paths,
-            item_telling: &left.telling,
-            notes: &left.notes,
-            notes_kept: true,
-            refused: &left.refused,
-            icons: &left.icons,
-            none,
-            off,
-            ..panels::Filtered::default()
-        };
-        let picked = panels::menu_list_cx(cx, ui, p, r, id, &list);
-        if let Some(row) = panels::menu_active(cx.panels, id) {
-            ui.ctx().accesskit_node_builder(field, |node| node.set_active_descendant(row.accesskit_id()));
-        }
-        picked.and_then(|row| left.of.get(row)).copied()
     }
 
     pub(crate) fn menu(&mut self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, current: Option<Uuid>) -> Option<Uuid> {
@@ -952,30 +900,6 @@ impl OwnerList {
             panels::Headed::Open | panels::Headed::Closed { .. } => None,
         }
     }
-}
-
-fn telling(rows: &[OwnerRow]) -> Vec<Vec<usize>> {
-    let (mut next, mut ways) = (HashMap::new(), vec![0_usize]);
-    let mut walked = Vec::with_capacity(rows.len());
-    for row in rows {
-        let (mut at, mut forks) = (0, Vec::with_capacity(row.path.len() + 2));
-        let from_the_end = [row.kind()].into_iter().chain(row.path.iter().rev().map(String::as_str));
-        for name in from_the_end.map(Some).chain([None]) {
-            forks.push(at);
-            at = *next.entry((at, name)).or_insert_with(|| {
-                ways.iter_mut().skip(at).take(1).for_each(|n| *n += 1);
-                ways.push(0);
-                ways.len() - 1
-            });
-        }
-        walked.push(forks);
-    }
-    let forked = |from: &usize| ways.get(*from).is_some_and(|n| *n > 1);
-    let parts = |(row, forks): (&OwnerRow, &Vec<usize>)| {
-        let parts = forks.iter().skip(1).zip((0..row.path.len()).rev());
-        parts.filter(|(from, _)| forked(from)).map(|(_, part)| part).collect()
-    };
-    rows.iter().zip(&walked).map(parts).collect()
 }
 
 pub(crate) fn package_rows(store: &Store) -> Vec<OwnerRow> {

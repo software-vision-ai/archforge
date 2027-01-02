@@ -17,7 +17,7 @@ use archforge_ui_egui::testing::unnamed;
 use archforge_ui_egui::ux::palette;
 use archforge_uml::{BOUNDARY_SIZE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM};
 use egui::{Event, Key, Modifiers, Pos2, vec2};
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
 const TOOL: &str = "workspace.tools.system-boundary";
 const SEARCH: &str = "workspace.choose-system.search";
@@ -658,4 +658,78 @@ fn the_picker_is_whole_in_every_language() {
             assert_eq!(lang.code == "en", painted_has(&h, english), "{}: {english}", lang.code);
         }
     }
+}
+
+#[test]
+#[ignore = "a measurement, in release"]
+fn ten_thousand_systems_open_and_scroll_within_one_screen_refresh() {
+    use super::use_case_contexts::slowest;
+    const JUDGED: [&str; 5] = ["the picker opened", "the list scrolled", "the next row", "the next page", "a letter typed"];
+    const ALIKE: &str = "of the library and its branches in the towns along the river";
+    let mut h = workspace_harness(ThemeKind::Light, SIZE);
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut add = |cmd: &str, params: Json| s.execute(cmd, &params).unwrap().value["id"].as_str().unwrap().to_string();
+    let packages: Vec<String> = (0..100).map(|p| add("uml.package.add", json!({ "name": format!("Area {p:02} {ALIKE}") }))).collect();
+    for package in &packages {
+        (0..100).for_each(|n| drop(add("uml.class.add", json!({ "package": package, "name": format!("Entity {n:02}") }))));
+    }
+    let d = diagram_of(&mut h, &packages[42], "Goals");
+    h.run();
+    let one = |key, pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let wheel = |by| Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, by),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    let mut times: std::collections::BTreeMap<&str, Vec<f64>> = std::collections::BTreeMap::new();
+    for n in 0..12 {
+        select(&mut h, &[]);
+        press(&mut h, TOOL);
+        let spot = free_spot(&h);
+        for _ in 0..4 {
+            h.event(Event::PointerMoved(spot + vec2(1.0, 0.0)));
+            times.entry("the window without it").or_default().push(slowest(&mut h));
+        }
+        h.input_mut().events.extend([Event::PointerMoved(spot), button(spot, true), button(spot, false)]);
+        times.entry("the picker opened").or_default().push(slowest(&mut h));
+        assert!(is_open(&h));
+        h.run();
+        let list = rect_of(&h, &rows(&h)[2].0).center();
+        h.event(Event::PointerMoved(list));
+        h.run();
+        for by in [-300.0, -40_000.0, -90_000.0, 20_000.0] {
+            h.event(wheel(by));
+            times.entry("the list scrolled").or_default().push(slowest(&mut h));
+        }
+        for (when, key) in [("the next row", Key::ArrowDown), ("the next page", Key::PageDown), ("the next page", Key::PageDown)] {
+            h.input_mut().events.extend([one(key, true), one(key, false)]);
+            times.entry(when).or_default().push(slowest(&mut h));
+        }
+        for letter in ["y", " ", "9", "7"] {
+            h.event(Event::Text(letter.into()));
+            times.entry("a letter typed").or_default().push(slowest(&mut h));
+        }
+        h.run();
+        assert!(listed(&h)[0].ends_with("Entity 97 · Class"), "{:?}", listed(&h));
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.class.add", json!({ "package": packages[n], "name": "Kiosk" })).unwrap();
+        times.entry("an agent's change under it").or_default().push(slowest(&mut h));
+        tap(&mut h, Key::Escape);
+        assert!(!is_open(&h) && read(&mut h, &d).is_empty());
+    }
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    let judged = |t: &[f64]| t[t.len() * 95 / 100];
+    times.values_mut().for_each(|t| t.sort_by(f64::total_cmp));
+    let window = times["the window without it"][times["the window without it"].len() / 2];
+    println!("CHOOSE A SYSTEM FRAMES ({build}), 10,000 classes; the bar is 16 ms over the {window:.3} ms of the window for {JUDGED:?}:");
+    let mut over = Vec::new();
+    for (when, t) in &times {
+        println!("{when}: median {:.3} ms, judged {:.3} ms, range {:.3} to {:.3} ms", t[t.len() / 2], judged(t), t[0], t[t.len() - 1]);
+        if JUDGED.contains(when) && judged(t) > window + 16.0 {
+            over.push(format!("{when}: {:.3} ms", judged(t)));
+        }
+    }
+    assert!(over.is_empty(), "longer than one screen refresh: {over:?}");
 }

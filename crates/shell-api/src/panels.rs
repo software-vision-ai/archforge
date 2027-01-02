@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 pub use archforge_diagram::figure::PATH_SEP;
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Response, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -806,33 +808,11 @@ pub struct Filtered<'a> {
     pub ids: &'a [String],
     pub icons: &'a [&'static ux::Icon],
     pub item_parts: &'a [Vec<String>],
-    pub item_telling: &'a [Vec<usize>],
     pub notes_kept: bool,
     pub refused: &'a [bool],
     pub current: Option<usize>,
     pub widest: f32,
     pub none: &'a str,
-    pub off: bool,
-}
-
-impl<'a> Filtered<'a> {
-    fn rows(&self) -> MenuRows<'a> {
-        MenuRows {
-            items: self.items,
-            notes: self.notes,
-            notes_at: if self.notes_kept { NotesAt::EndKept } else { NotesAt::Text },
-            icons: self.icons,
-            item_parts: self.item_parts,
-            item_telling: self.item_telling,
-            note_parts: self.note_parts,
-            keys: self.keys,
-            ids: self.ids,
-            refused: self.refused,
-            current: self.current,
-            off: self.off,
-            ..MenuRows::default()
-        }
-    }
 }
 
 pub fn menu_filtered_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>) -> Option<usize> {
@@ -863,7 +843,20 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
         .then(|| ux::galley_rows(ui.painter(), menu.none, types::SMALL, p.text_muted, Some((width - 28.0).max(0.0)), 4));
     let body = none.as_ref().map_or(menu.items.len() as f32 * MENU_ROW, |g| g.size().y + 12.0);
     let m = menu_rect(ui, anchor, vec2(width, head + 8.0 + body), head + 8.0 + none.as_ref().map_or(MENU_ROW, |_| body));
-    let rows = MenuRows { unseen, ..menu.rows() };
+    let rows = MenuRows {
+        items: menu.items,
+        notes: menu.notes,
+        notes_at: if menu.notes_kept { NotesAt::EndKept } else { NotesAt::Text },
+        icons: menu.icons,
+        item_parts: menu.item_parts,
+        note_parts: menu.note_parts,
+        keys: menu.keys,
+        ids: menu.ids,
+        refused: menu.refused,
+        current: menu.current,
+        unseen,
+        ..MenuRows::default()
+    };
     let picked = menu_layer(cx, ui, id, m, |cx, ui| {
         let paint = ui.painter().clone();
         menu_card(&paint, p, m);
@@ -886,13 +879,29 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
     (picked, m)
 }
 
-pub fn menu_list_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, menu: &Filtered<'_>) -> Option<usize> {
+pub struct ListRow {
+    pub icon: Option<&'static ux::Icon>,
+    pub parts: Vec<String>,
+    pub note: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct MenuList<'a> {
+    pub ids: &'a [Uuid],
+    pub row: &'a dyn Fn(usize) -> Option<ListRow>,
+    pub telling: &'a dyn Fn(usize) -> Vec<usize>,
+    pub none: &'a str,
+    pub off: bool,
+}
+
+pub fn menu_list_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, list: MenuList<'_>) -> Option<usize> {
     let window = ui.ctx().content_rect();
-    let picked = menu_body(cx, ui, p, &[window], r, id, MenuRows { unseen: true, in_list: true, ..menu.rows() });
-    if menu.items.is_empty() {
+    let rows = MenuRows { notes_at: NotesAt::EndKept, off: list.off, unseen: true, list: Some(list), ..MenuRows::default() };
+    let picked = menu_body(cx, ui, p, &[window], r, id, rows);
+    if list.ids.is_empty() {
         let within = r.shrink2(vec2(20.0, 0.0));
-        let none = ux::galley_rows(ui.painter(), menu.none, types::SMALL, p.text_secondary, Some(within.width()), 4);
-        widgets::announce(ui, cx.registry, &format!("{id}.none"), Rect::from_min_size(within.min, none.size()), menu.none);
+        let none = ux::galley_rows(ui.painter(), list.none, types::SMALL, p.text_secondary, Some(within.width()), 4);
+        widgets::announce(ui, cx.registry, &format!("{id}.none"), Rect::from_min_size(within.min, none.size()), list.none);
         ui.painter().galley(within.min, none, p.text_secondary.into());
     }
     picked
@@ -902,10 +911,10 @@ pub fn menu_list_height(rows: usize) -> f32 {
     LIST_ROWS.whole(rows)
 }
 
-pub fn menu_list_changed(panels: &mut State, id: &str, height: f32, before: &[String], now: &[String]) {
+pub fn menu_list_changed(panels: &mut State, id: &str, height: f32, before: &[Uuid], now: &[Uuid]) {
     let Some(was) = panels.menu_scroll.as_ref().filter(|(of, _)| of == id).map(|(_, offset)| *offset) else { return };
-    let place: std::collections::HashMap<&str, usize> = now.iter().enumerate().map(|(i, row)| (row.as_str(), i)).collect();
-    let still = |i: usize| before.get(i).and_then(|row| place.get(row.as_str())).copied();
+    let place: std::collections::HashMap<Uuid, usize> = now.iter().enumerate().map(|(i, row)| (*row, i)).collect();
+    let still = |i: usize| before.get(i).and_then(|row| place.get(row)).copied();
     let top = (LIST_ROWS.first(was)..before.len()).find_map(|i| Some(still(i)? as f32 - i as f32));
     let mut offset = was + top.unwrap_or_default() * LIST_ROWS.step;
     if let Some((_, reached)) = panels.menu_reached.as_ref().filter(|(of, _)| of == id) {
@@ -934,7 +943,6 @@ struct MenuRows<'a> {
     notes: &'a [String],
     notes_at: NotesAt,
     item_parts: &'a [Vec<String>],
-    item_telling: &'a [Vec<usize>],
     note_parts: &'a [Vec<String>],
     marks: &'a [Option<String>],
     keys: &'a [&'a str],
@@ -943,7 +951,7 @@ struct MenuRows<'a> {
     current: Option<usize>,
     off: bool,
     unseen: bool,
-    in_list: bool,
+    list: Option<MenuList<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -1172,26 +1180,28 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 }
 
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, icons, notes, notes_at, item_parts, item_telling, note_parts, marks, keys, ids, refused, current, off, unseen, in_list } =
-        rows_of;
+    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, ids, refused, current, off, unseen, list } = rows_of;
     let paint = ui.painter();
-    let sizes = if in_list { LIST_ROWS } else { MENU_ROWS };
-    let most = (sizes.whole(items.len()) - r.height()).max(0.0);
+    let (sizes, count) = list.map_or((MENU_ROWS, items.len()), |list| (LIST_ROWS, list.ids.len()));
+    let most = (sizes.whole(count) - r.height()).max(0.0);
     let mut offset = menu_offset(cx.panels, ui, id, r);
-    let key_of = |i: usize| match ids.get(i).map(String::as_str).or_else(|| keys.get(i).copied()) {
-        Some(key) => Some((key, "")),
-        None => items.get(i).map(|text| (text.as_str(), notes.get(i).map_or("", String::as_str))),
+    let key_of = |i: usize| match list.map(|list| list.ids.get(i).map(Uuid::to_string)) {
+        Some(id) => Some((Cow::from(id?), "")),
+        None => match ids.get(i).map(String::as_str).or_else(|| keys.get(i).copied()) {
+            Some(key) => Some((Cow::from(key), "")),
+            None => items.get(i).map(|text| (Cow::from(text), notes.get(i).map_or("", String::as_str))),
+        },
     };
-    fn as_key(k: &(String, String)) -> (&str, &str) {
-        (k.0.as_str(), k.1.as_str())
+    fn as_key(k: &(String, String)) -> (Cow<'_, str>, &str) {
+        (Cow::from(&k.0), k.1.as_str())
     }
     let drawn = cx.panels.menu_reached_rows.clone().filter(|d| d.menu == id);
     let mut reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, i)| *i);
-    let fingerprint = egui::Id::unique((id, items, notes, keys, ids)).value();
-    let before = cx.panels.menu_ordinals.as_ref().filter(|o| o.menu == id && o.rows != fingerprint);
+    let fingerprint = list.is_none().then(|| egui::Id::unique((id, items, notes, keys, ids)).value());
+    let before = cx.panels.menu_ordinals.as_ref().filter(|o| o.menu == id && fingerprint.is_some_and(|rows| o.rows != rows));
     if let (Some(before), Some(d)) = (before, &drawn) {
         let twin_before = before.twins.iter().any(|twin| as_key(twin) == as_key(&d.row));
-        let twin_now = (0..items.len()).filter(|k| key_of(*k) == Some(as_key(&d.row))).nth(1).is_some();
+        let twin_now = (0..count).filter(|k| key_of(*k) == Some(as_key(&d.row))).nth(1).is_some();
         if twin_before || twin_now {
             reached = None;
         }
@@ -1200,7 +1210,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     if let Some(d) = &drawn
         && reached.is_some_and(|i| key_of(i) != Some(as_key(&d.row)))
     {
-        let mut same = (0..items.len()).filter(|k| key_of(*k) == Some(as_key(&d.row)));
+        let mut same = (0..count).filter(|k| key_of(*k) == Some(as_key(&d.row)));
         reached = match (same.next(), same.next()) {
             (Some(i), None) => Some(i),
             _ => None,
@@ -1220,14 +1230,14 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             reached.is_some() && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
         )
     });
-    let pages = if in_list { pages_turned(ui) } else { 0 };
-    if !items.is_empty() && (down || up || pages != 0) {
+    let pages = if list.is_some() { pages_turned(ui) } else { 0 };
+    if count > 0 && (down || up || pages != 0) {
         let page = sizes.first(r.height() + sizes.step - sizes.tall).saturating_sub(1).max(1).cast_signed();
         let next = match reached {
-            None if in_list => sizes.first(offset + sizes.step - 1.0).min(items.len() - 1),
+            None if list.is_some() => sizes.first(offset + sizes.step - 1.0).min(count - 1),
             None => 0,
-            Some(i) if pages != 0 => i.saturating_add_signed(pages * page).min(items.len() - 1),
-            Some(i) if down => (i + 1).min(items.len() - 1),
+            Some(i) if pages != 0 => i.saturating_add_signed(pages * page).min(count - 1),
+            Some(i) if down => (i + 1).min(count - 1),
             Some(i) => i.saturating_sub(1),
         };
         reached = Some(next);
@@ -1238,7 +1248,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             (Some(from), Some(to), Some(d)) if to != from => (if to < from { &d.above } else { &d.below }).as_ref().map(as_key) == key_of(to),
             _ => true,
         };
-    let owned = |(text, note): (&str, &str)| (text.to_string(), note.to_string());
+    let owned = |(text, note): (Cow<'_, str>, &str)| (text.into_owned(), note.to_string());
     cx.panels.menu_reached = reached.map(|i| (id.to_string(), i));
     cx.panels.menu_reached_rows = reached.and_then(|i| {
         let (above, below) = (i.checked_sub(1).and_then(key_of).map(owned), i.checked_add(1).and_then(key_of).map(owned));
@@ -1248,14 +1258,16 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     cx.panels.menu_scroll = Some((id.to_string(), offset));
     let rows = r.shrink2(vec2(0.0, sizes.above));
     let paint = paint.with_clip_rect(rows);
-    let first = sizes.first(offset).min(items.len());
+    let first = sizes.first(offset).min(count);
     let in_sight = ((r.height() / sizes.step).ceil().max(0.0) as usize).saturating_add(1);
     let (now, held, released) = ui.input(|i| (i.time, i.pointer.primary_down(), i.pointer.primary_released()));
     let kept = cx.panels.menu_unsure.take().filter(|(of, _, until)| of == id && (held || released || now < *until));
     let mut until = kept.as_ref().map_or(now, |(.., until)| *until);
     let mut unsure: Vec<(String, String)> = kept.map(|(_, twins, _)| twins).unwrap_or_default();
-    if cx.panels.menu_ordinals.as_ref().is_none_or(|o| o.menu != id || o.rows != fingerprint) {
-        let mut nth_of: std::collections::HashMap<(&str, &str), usize> = std::collections::HashMap::new();
+    if let Some(fingerprint) = fingerprint
+        && cx.panels.menu_ordinals.as_ref().is_none_or(|o| o.menu != id || o.rows != fingerprint)
+    {
+        let mut nth_of: std::collections::HashMap<(Cow<'_, str>, &str), usize> = std::collections::HashMap::new();
         let nth = (0..items.len())
             .filter_map(key_of)
             .map(|key| {
@@ -1264,8 +1276,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
                 *seen - 1
             })
             .collect::<Vec<_>>();
-        let twins: Vec<(String, String)> =
-            nth_of.into_iter().filter(|(_, n)| *n > 1).map(|((text, note), _)| (text.to_string(), note.to_string())).collect();
+        let twins: Vec<(String, String)> = nth_of.into_iter().filter(|(_, n)| *n > 1).map(|(twin, _)| owned(twin)).collect();
         if let Some(before) = cx.panels.menu_ordinals.take().filter(|o| o.menu == id) {
             unsure.extend(before.twins.into_iter().chain(twins.iter().cloned()));
             until = now + TWIN_HOLD;
@@ -1275,22 +1286,26 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     if !unsure.is_empty() && (held || now < until) {
         cx.panels.menu_unsure = Some((id.to_string(), unsure.clone(), until));
     }
-    let sure = |key: (&str, &str)| !unsure.iter().any(|twin| as_key(twin) == key);
-    let mut picked = reached.filter(|i| unseen && enter && !off && key_of(*i).is_some_and(sure));
-    let shown = first..first.saturating_add(in_sight).min(items.len());
-    let nths = cx.panels.menu_ordinals.as_ref().and_then(|o| o.nth.get(shown)).map(<[usize]>::to_vec).unwrap_or_default();
-    for (i, item) in items.iter().enumerate().skip(first).take(in_sight) {
-        let key = key_of(i).unwrap_or((item.as_str(), ""));
+    let sure = |key: &(Cow<'_, str>, &str)| !unsure.iter().any(|twin| as_key(twin) == *key);
+    let mut picked = reached.filter(|i| unseen && enter && !off && key_of(*i).is_some_and(|key| sure(&key)));
+    let shown = first..first.saturating_add(in_sight).min(count);
+    let nths =
+        cx.panels.menu_ordinals.as_ref().filter(|o| o.menu == id).and_then(|o| o.nth.get(shown.clone())).map(<[usize]>::to_vec).unwrap_or_default();
+    for i in shown {
+        let listed = list.and_then(|list| (list.row)(i));
+        let item = listed.as_ref().map(|row| row.parts.join(PATH_SEP)).or_else(|| items.get(i).cloned()).unwrap_or_default();
+        let key = key_of(i).unwrap_or((Cow::from(&item), ""));
         let nth = nths.get(i.saturating_sub(first)).copied().unwrap_or(0);
         let row =
             Rect::from_min_size(pos2(r.left() + sizes.beside, r.top() + sizes.top(i) - offset), vec2(r.width() - 2.0 * sizes.beside, sizes.tall));
         if rows.intersect(row).height() <= 0.0 {
             continue;
         }
-        let note = notes.get(i).filter(|n| !n.is_empty());
+        let note = listed.as_ref().map(|row| &row.note).or_else(|| notes.get(i)).filter(|n| !n.is_empty());
         let place = keys.get(i).map_or_else(|| i.to_string(), |k| (*k).to_string());
         widgets::record_visible(ui, cx.registry, &format!("{id}.{place}"), "menu-item", row.intersect(rows));
-        let resp = ui.interact(row.intersect(rows), menu_row_id(id, key, nth), if off { egui::Sense::hover() } else { egui::Sense::click() });
+        let resp =
+            ui.interact(row.intersect(rows), menu_row_id(id, (&key.0, key.1), nth), if off { egui::Sense::hover() } else { egui::Sense::click() });
         let resp = if off { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
         let mark = marks.get(i).and_then(Option::as_ref);
         let said = note.into_iter().chain(mark).fold(item.clone(), |said, more| fmt(&tr("{name} · {where}"), &[("name", &said), ("where", more)]));
@@ -1300,7 +1315,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             rows.drawn = Some(resp.id);
         }
         let ticked = current == Some(i);
-        if in_list && reached == Some(i) {
+        if list.is_some() && reached == Some(i) {
             paint.rect_filled(row, 5.0, p.accent_tint);
         } else if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);
@@ -1312,24 +1327,26 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let ink = if off { p.text_muted } else { p.accent };
         let mark = mark.map(|m| ux::galley(&paint, m, types::SMALL_STRONG, ink, Some((row.width() - 20.0).max(0.0) / 2.0)));
         let taken = mark.as_ref().map_or(0.0, |g| g.size().x + 12.0) + if ticked { TICK } else { 0.0 };
-        let icon = icons.get(i);
+        let icon = listed.as_ref().map_or_else(|| icons.get(i).copied(), |row| row.icon);
         if let Some(icon) = icon {
             ux::icon_mid(&paint, pos2(row.left() + sizes.icon, row.center().y), icon, p.text_secondary);
         }
         let text_at = row.left() + icon.map_or(10.0, |_| sizes.text);
         let whole = (row.right() - 10.0 - taken - text_at).max(0.0);
-        let small = if in_list { types::CAPTION } else { types::SMALL };
+        let small = if list.is_some() { types::CAPTION } else { types::SMALL };
         let kept = note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, small, p.text_muted, Some(whole / 2.0)));
         let room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
         if let Some(g) = mark {
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
         }
-        let fits = |t: &str, width: f32| ux::galley(&paint, t, types::SMALL, p.text, None).size().x <= width;
+        let width = |t: &str| ux::galley(&paint, t, types::SMALL, p.text, None).size().x;
+        let fits = |t: &str, room: f32| width(t) <= room;
         let mut folded = false;
-        let shown = match item_parts.get(i).filter(|parts| !parts.is_empty()) {
+        let parts = listed.as_ref().map(|row| row.parts.as_slice()).or_else(|| item_parts.get(i).map(Vec::as_slice));
+        let shown = match parts.filter(|parts| !parts.is_empty()) {
             Some(parts) => {
-                let (shown, cut) = match item_telling.get(i) {
-                    Some(telling) => ux::cut_around(parts, PATH_SEP, telling, |t| fits(t, room)),
+                let (shown, cut) = match list {
+                    Some(list) => ux::cut_around(parts, PATH_SEP, || (list.telling)(i), room, width),
                     None => ux::cut_front(parts, PATH_SEP, |t| fits(t, room)),
                 };
                 folded |= cut;
@@ -1359,14 +1376,14 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         }
         let resp = if folded {
             let whole = match note {
-                Some(n) => fmt(&tr("{name} · {where}"), &[("name", item), ("where", n)]),
+                Some(n) => fmt(&tr("{name} · {where}"), &[("name", &item), ("where", n)]),
                 None => item.clone(),
             };
             resp.on_hover_text(whole)
         } else {
             resp
         };
-        if (resp.clicked() || (!off && enter && reached == Some(i))) && sure(key) {
+        if (resp.clicked() || (!off && enter && reached == Some(i))) && sure(&key) {
             picked = Some(i);
         }
     }

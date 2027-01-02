@@ -100,7 +100,10 @@ pub fn is_system(store: &Store, diagram: Obj, o: Obj) -> bool {
 }
 
 pub fn systems(store: &Store, diagram: Obj) -> Vec<Obj> {
-    all(store).into_iter().filter(|o| is_system(store, diagram, *o)).collect()
+    if !is_use_case_diagram(store, diagram) {
+        return Vec::new();
+    }
+    all(store).into_iter().filter(|o| crate::figures::boundary_word(store, *o).is_some()).collect()
 }
 
 pub fn nearest(store: &Store, o: Obj) -> Option<Obj> {
