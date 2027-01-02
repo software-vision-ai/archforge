@@ -66,8 +66,8 @@ goes to its element, what the two do in a sentence or why the pair is refused, C
 holds the ends picked and sends only those, brought into view after each pick, and that an end of the line can be dragged too. A `Kind`
 tells it the roles, the candidates with their reasons, the sentence and the ids, and draws what is its own above and below: `uml_participation`,
 an association of an actor and a use case, draws its name and the direction or the aggregation that a file gives it, in words with the
-button that removes it, and `uml_inclusion`, an include, asks `inclusions::Choice` once for the use case at the other end; `uml_related::section`, the one section Associations of an actor's and a use case's
-Properties; its Relationship tool, which is the structure
+button that removes it, and `uml_inclusion`, an include, asks `inclusions::Choice` once for the use case at the other end; `uml_related::section`, the one section Relationships of an actor's and a use case's
+Properties, a row for each association and each include with what it says of the element at the other end; its Relationship tool, which is the structure
 diagram's in `uml_relate` with what a diagram offers, and the kind chosen on it, said once in `uml_relate::On`: here
 Association, drawn between an actor and a use case, and Include, from a use case to the one it includes (AR-978).
 `uml_use_case_lines` holds how each is drawn: one `Landing` says what letting a line or a moved end go would do, so the

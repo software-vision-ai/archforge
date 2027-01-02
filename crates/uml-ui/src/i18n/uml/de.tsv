@@ -990,6 +990,7 @@ str		Interface realization	Schnittstellenrealisierung
 str		Generalization · model	Generalisierung · Modell
 str		Include	Include-Beziehung
 str		Include · model	Include-Beziehung · Modell
+str	relationship row	Include	Inkludiert
 str		Included by	Inkludiert von
 str		Implementing class	Implementierende Klasse
 str		Interface realization · model	Schnittstellenrealisierung · Modell
@@ -1139,9 +1140,9 @@ str		would create a cycle	ergäbe einen Zyklus
 str		Pick another use case first	Wählen Sie zuerst einen anderen Anwendungsfall
 str		The including use case you picked was removed in the meantime.	Der gewählte inkludierende Anwendungsfall wurde inzwischen entfernt.
 str		The included use case you picked was removed in the meantime.	Der gewählte inkludierte Anwendungsfall wurde inzwischen entfernt.
-str		Associations · {n}	Assoziationen · {n}
+str		Relationships · {n}	Beziehungen · {n}
 str		This actor takes part in no use case yet.	Dieser Akteur nimmt noch an keinem Anwendungsfall teil.
-str		No actor takes part in this use case yet.	An diesem Anwendungsfall nimmt noch kein Akteur teil.
+str		No actor takes part in this use case yet, and no include joins it to another one.	An diesem Anwendungsfall nimmt noch kein Akteur teil, und keine Include-Beziehung verbindet ihn mit einem anderen.
 str		profile not applied	Profil nicht angewendet
 str		Move	Verschieben
 str		Move {name}	{name} verschieben

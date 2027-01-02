@@ -4,8 +4,13 @@ use serde_json::{Value, json};
 use super::{Screen, use_cases, versions};
 use archforge_ui_egui::{Shell, testing};
 
-pub(super) const SCREENS: [Screen; 4] =
-    [Screen::WorkspaceIncludeLines, Screen::WorkspaceIncludeDragged, Screen::WorkspaceIncludeCycle, Screen::WorkspaceIncludeProperties];
+pub(super) const SCREENS: [Screen; 5] = [
+    Screen::WorkspaceIncludeLines,
+    Screen::WorkspaceIncludeDragged,
+    Screen::WorkspaceIncludeCycle,
+    Screen::WorkspaceIncludeProperties,
+    Screen::WorkspaceIncludeGoal,
+];
 
 const RESERVE: &str = "Reserve a book";
 const RENEW: &str = "Renew a loan";
@@ -23,8 +28,9 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
     };
     let (reserve, renew) = (goal(RESERVE, 220, 80)?, goal(RENEW, 220, 360)?);
     let (check, find) = (goal(CHECK, 520, 220)?, goal("Find a copy", 520, 440)?);
-    for actor in [&reserve, &renew] {
-        testing::run(shell, "uml.association.add", json!({ "from": member, "to": actor }))?;
+    let taken_too = (screen == Screen::WorkspaceIncludeGoal).then_some(&check);
+    for goal in [&reserve, &renew].into_iter().chain(taken_too) {
+        testing::run(shell, "uml.association.add", json!({ "from": member, "to": goal }))?;
     }
     let again = (screen != Screen::WorkspaceIncludeDragged).then_some((&renew, &check));
     let mut lines = Vec::new();
@@ -32,7 +38,11 @@ pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &
         lines.push(testing::run(shell, "uml.include.add", json!({ "including": including, "included": included }))?["id"].clone());
     }
     testing::run(shell, "diagram.connect-all", json!({ "diagram": diagram }))?;
-    let selected = if screen == Screen::WorkspaceIncludeProperties { lines.into_iter().take(1).collect() } else { Vec::new() };
+    let selected = match screen {
+        Screen::WorkspaceIncludeProperties => lines.into_iter().take(1).collect(),
+        Screen::WorkspaceIncludeGoal => vec![check],
+        _ => Vec::new(),
+    };
     testing::run(shell, "view.select", json!({ "ids": selected }))?;
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))

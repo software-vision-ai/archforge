@@ -990,6 +990,7 @@ str		Interface realization	接口实现
 str		Generalization · model	泛化 · 模型
 str		Include	包含关系
 str		Include · model	包含关系 · 模型
+str	relationship row	Include	包含
 str		Included by	被包含于
 str		Implementing class	实现类
 str		Interface realization · model	接口实现 · 模型
@@ -1139,9 +1140,9 @@ str		would create a cycle	会形成循环
 str		Pick another use case first	请先选择另一个用例
 str		The including use case you picked was removed in the meantime.	所选的包含方用例在此期间已被移除。
 str		The included use case you picked was removed in the meantime.	所选的被包含用例在此期间已被移除。
-str		Associations · {n}	关联 · {n}
+str		Relationships · {n}	关系 · {n}
 str		This actor takes part in no use case yet.	此参与者尚未参与任何用例。
-str		No actor takes part in this use case yet.	尚无参与者参与此用例。
+str		No actor takes part in this use case yet, and no include joins it to another one.	尚无参与者参与此用例，也没有包含关系将它与其他用例相连。
 str		profile not applied	配置文件未应用
 str		Move	移动
 str		Move {name}	移动 {name}

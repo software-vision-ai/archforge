@@ -170,7 +170,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
         false => owner_select(cx, ui, p, below_name, width, OWNER_ID, &tr("Owner"), &path, &owner_kind, menus::USE_CASE_OWNER),
     };
     let y = subjects_section(cx, ui, p, r, field.bottom() + 16.0, &subjects);
-    let y = crate::uml_related::section(cx, ui, p, r, y, goal, &tr("No actor takes part in this use case yet."));
+    let y =
+        crate::uml_related::section(cx, ui, p, r, y, goal, &tr("No actor takes part in this use case yet, and no include joins it to another one."));
     problems_section_cx(cx, ui, p, r, y, goal);
     if cx.panels.menu == Some(menus::USE_CASE_OWNER)
         && !cx.looking_only

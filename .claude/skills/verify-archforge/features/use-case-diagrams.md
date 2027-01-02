@@ -304,8 +304,8 @@ that own use cases and offer them.
   the diagram and deleted as a line between two classes. A figure dragged in from Models brings its lines, `diagram.place` does not.
   `diagram.connect` refuses an association that ends at a class or a component and says why, and
   `diagram.connect-all` leaves it out; one of two use cases, which only a file made elsewhere has, is drawn.
-- UC-33: Properties of such an association (AR-977). Associations · n in Properties of an actor and of a use case
-  lists them, each row with the icon and the name of the other end, and a row selects the association, as a click on
+- UC-33: Properties of such an association (AR-977). Relationships · n in Properties of an actor and of a use case
+  lists them, each row with the icon and the name of the other end and the word Association, and a row selects the association, as a click on
   its line does. Its Properties show Name, Actor and Use case with their whole paths, and the sentence "Member participates in Lend a book." The
   arrow beside a select goes to that element and brings it into view on the open diagram. Each list holds every actor
   or every use case, those of a pair that exists last and marked "associated already". Once another is picked the
@@ -322,7 +322,8 @@ that own use cases and offer them.
   no row for it. The include just made is selected, and its Properties work as those of UC-33 do, from the same code: the
   title Include with the owner of the including use case, the selects Including use case and Included use case, each with
   its path and the button that goes there, "Reserve a book uses the behaviour of Check availability.", Cancel and Apply, and
-  no name. Each list has every use case; those that cannot be taken stand last with "itself", "included already",
+  no name. Relationships · n of either use case lists it beside the associations, with a dashed arrow, the name of the
+  other one and Include, or Included by at the one that is included, and a row selects the include. Each list has every use case; those that cannot be taken stand last with "itself", "included already",
   "includes it already" or "would create a cycle", and the pair that Apply makes counts, so that two picks turn an include
   round. Skills say that relationships carry none. The question before a use case
   or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Working
@@ -753,7 +754,7 @@ package.
   for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures`,
   `workspace-use-case-figures` and `workspace-system-boundaries` for the figures, `--screen workspace-use-case-lines`
   and `workspace-use-case-line-dragged` for the lines, `--screen workspace-include-lines`, `workspace-include-dragged`,
-  `workspace-include-cycle` and `workspace-include-properties` for an include, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
+  `workspace-include-cycle`, `workspace-include-properties` and `workspace-include-goal` for an include, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
   `workspace-new-use-case` and `workspace-new-use-case-owners` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
@@ -907,8 +908,9 @@ package.
 - Properties of an association of an actor and a use case (UC-33): the project `kept` of the prepared files, or actors
   `Member` and `Guest`, use cases `Lend a book` and `Renew a loan` and two associations of `Member` by
   `uml.association.add`, one named `borrows`; a use case diagram that shows them, open.
-  - `view.select` `Member`: "Associations · n", a row `workspace.properties.associations.<id>` for each. Two with the
-    same use case say their names in place of the word Association. Click the row of `borrows`.
+  - `view.select` `Member`: "Relationships · n", a row `workspace.properties.associations.<id>` for each. Two with the
+    same use case say their names on a second line, and two use cases of one name say their paths there. Click the row
+    of `borrows`.
   - `workspace.properties.association.actor` and `.use-case` show the paths, `.said` "Member participates in Lend a
     book.", `.cancel` and `.apply` are off. Pan the canvas away and click `.use-case.go`: the ellipse is selected, in the
     middle of the canvas and its row in Models is open.
@@ -925,7 +927,7 @@ package.
   - With an end picked, choose an earlier version in the header: "Finish or cancel your edit first."
   - `launch --size 1000x600`: pick an actor and then a use case. `.cancel` and `.apply` are in sight after each.
   - In an earlier version the selects are text, each named by its label and its path, as in "Actor: Services ›
-    Member". `.cancel` and `.apply` are not there, and the arrows and the rows of Associations still lead on.
+    Member". `.cancel` and `.apply` are not there, and the arrows and the rows of Relationships still lead on.
   - Only in `kept`: `settles` has "It has a direction, to Member." with `.direction.remove`, `has a share in` the
     sentence on its aggregation with `.aggregation.remove`, each one undo step. `stands at` shows From, To and both ends
     with every control, and `helps with` its three ends by name.
@@ -934,6 +936,8 @@ package.
   loan`, `uml.include.add` from the first to the second, which selects it, and from the second to the third.
   - `workspace.properties.include.including` and `.included` show the paths, `.said` "Reserve a book uses the behaviour
     of Check availability.", and `.cancel` and `.apply` are off. There is no `workspace.properties.name`.
+  - `view.select` `Check availability`: a row `workspace.properties.includes.<id>` for `Find a copy` with the word Include
+    and one for `Reserve a book` with Included by. A click on a row, and Enter on it, selects that include.
   - Open `.included`, type `renew` and press Enter: `.said` starts with "After Apply", and `uml.relationship.list` is as
     before. `.apply`: the include keeps its id, `document.inspect` gives "Reconnect relationship" as `undo`, and one undo
     brings `Check availability` back.

@@ -989,6 +989,7 @@ str		Interface realization	Interface realization
 str		Generalization · model	Generalization · model
 str		Include	Include
 str		Include · model	Include · model
+str	relationship row	Include	Include
 str		Included by	Included by
 str		Implementing class	Implementing class
 str		Interface realization · model	Interface realization · model
@@ -1138,9 +1139,9 @@ str		would create a cycle	would create a cycle
 str		Pick another use case first	Pick another use case first
 str		The including use case you picked was removed in the meantime.	The including use case you picked was removed in the meantime.
 str		The included use case you picked was removed in the meantime.	The included use case you picked was removed in the meantime.
-str		Associations · {n}	Associations · {n}
+str		Relationships · {n}	Relationships · {n}
 str		This actor takes part in no use case yet.	This actor takes part in no use case yet.
-str		No actor takes part in this use case yet.	No actor takes part in this use case yet.
+str		No actor takes part in this use case yet, and no include joins it to another one.	No actor takes part in this use case yet, and no include joins it to another one.
 str		profile not applied	profile not applied
 str		Move	Move
 str		Move {name}	Move {name}

@@ -22,6 +22,8 @@ const SAID: &str = "workspace.properties.include.said";
 const REFUSED: &str = "workspace.properties.include.refused";
 const CANCEL: &str = "workspace.properties.include.cancel";
 const APPLY: &str = "workspace.properties.include.apply";
+const ASSOCIATIONS: &str = "workspace.properties.associations.";
+const INCLUDES: &str = "workspace.properties.includes.";
 const MEANWHILE: &str = "This changed while you were choosing, so nothing was written. Choose again.";
 const RESERVES: [&str; 2] = ["Reserve a book", "Check availability"];
 
@@ -507,6 +509,9 @@ fn an_older_version_shows_an_include_and_leads_on_but_changes_nothing() {
         press(&mut h, GO_INCLUDED);
         h.run_steps(3);
         assert_eq!(selected(&h), [made["Check availability"].clone()], "{theme:?}");
+        press(&mut h, &format!("{INCLUDES}{line}"));
+        h.run_steps(3);
+        assert_eq!(selected(&h), vec![line.clone()], "{theme:?}: its rows lead on too");
         assert_eq!(rows_now(&h), before, "{theme:?}");
     });
 }
@@ -542,6 +547,118 @@ fn a_circle_from_a_file_is_opened_by_moving_an_end() {
     });
 }
 
+fn rows(h: &Window) -> Vec<String> {
+    let listed = |id: &String| id.starts_with(ASSOCIATIONS) || id.starts_with(INCLUDES);
+    ids(h).into_iter().filter(listed).map(|id| called(h, &id)).collect()
+}
+
+#[test]
+fn a_goal_lists_what_it_includes_and_what_includes_it_beside_its_actors() {
+    in_both_appearances(|theme| {
+        let mut l = reserving(theme, SIZE);
+        let (first, _) = included(&mut l, "Reserve a book", "Check availability");
+        let (second, _) = included(&mut l, "Renew a loan", "Check availability");
+        let (third, _) = included(&mut l, "Check availability", "Find a copy");
+        let Lending { mut h, made, .. } = l;
+        let joins = run(&mut h, "uml.association.add", json!({ "from": made["Member"], "to": made["Check availability"] }));
+        select(&mut h, &[&made["Check availability"]]);
+        let services = "Commerce platform › Services";
+        let want = [
+            format!("Find a copy · Include · {services} › Desk"),
+            format!("Member · Association · {services}"),
+            format!("Renew a loan · Included by · {services}"),
+            format!("Reserve a book · Included by · {services}"),
+        ];
+        assert_eq!(rows(&h), want, "{theme:?}");
+        let drawn = painted(&h);
+        let words = |word: &str| drawn.iter().filter(|t| *t == word).count();
+        assert_eq!(["Include", "Included by", "Association"].map(words), [1, 2, 1], "{theme:?}: {drawn:?}");
+        assert!(painted_has(&h, "Relationships · 4") && unnamed(&h).is_empty(), "{theme:?}: {:?}", unnamed(&h));
+
+        for (line, said) in
+            [(&third, "Check availability uses the behaviour of Find a copy."), (&second, "Renew a loan uses the behaviour of Check availability.")]
+        {
+            select(&mut h, &[&made["Check availability"]]);
+            press(&mut h, &format!("{INCLUDES}{line}"));
+            assert_eq!((selected(&h), called(&h, SAID)), (vec![line.clone()], said.to_string()), "{theme:?}");
+        }
+        press(&mut h, GO_INCLUDED);
+        focus(&mut h, &format!("{ASSOCIATIONS}{joins}"));
+        tap(&mut h, Key::Tab);
+        tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, &format!("{INCLUDES}{first}")) && outlined(&h, &format!("{INCLUDES}{first}")), "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert_eq!(selected(&h), vec![first.clone()], "{theme:?}");
+
+        select(&mut h, &[&made["Member"]]);
+        assert_eq!(rows(&h), [format!("Check availability · Association · {services}")], "{theme:?}");
+        select(&mut h, &[&made["Look up a shelf"]]);
+        let none = "No actor takes part in this use case yet, and no include joins it to another one.";
+        assert!(rows(&h).is_empty() && painted_has(&h, none) && painted_has(&h, "Relationships · 0"), "{theme:?}: {:?}", painted(&h));
+        agent(&mut h, "uml.include.add", json!({ "including": made["Look up a shelf"], "included": made["Find a copy"] }));
+        select(&mut h, &[&made["Look up a shelf"]]);
+        assert!(!painted_has(&h, "No actor takes part") && painted_has(&h, "Relationships · 1"), "{theme:?}: {:?}", painted(&h));
+    });
+}
+
+#[test]
+fn rows_of_one_name_say_where_each_is_and_keep_their_word() {
+    in_both_appearances(|theme| {
+        let mut l = reserving(theme, SIZE);
+        for (key, owner) in [("Shop.Check availability", "Shop"), ("Rooms.Check availability", "Rooms")] {
+            let id = added_goal(&mut l.h, &l.made[owner], "Check availability");
+            l.made.insert(key, id);
+        }
+        let Lending { h, made, .. } = l;
+        let twice = ["Look up a shelf", "looks twice"];
+        let mut h = with_store(&h, theme, SIZE, |st| {
+            let of = |st: &archforge_mof::Store, name: &str| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap();
+            for (including, included, name) in [
+                ("Reserve a book", "Check availability", ""),
+                ("Reserve a book", "Shop.Check availability", ""),
+                ("Rooms.Check availability", "Reserve a book", ""),
+                ("Reserve a book", twice[0], ""),
+                ("Reserve a book", twice[0], twice[1]),
+            ] {
+                let (including, included) = (of(st, including), of(st, included));
+                let i = st.create(u::INCLUDE).unwrap();
+                st.set(i, u::named_element::NAME, Value::Str(name.into())).unwrap();
+                st.set(i, u::include::ADDITION, Value::Ref(included)).unwrap();
+                st.push(including, u::use_case::INCLUDE, Value::Ref(i)).unwrap();
+            }
+        });
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        select(&mut h, &[&made["Reserve a book"]]);
+        let drawn = painted(&h);
+        for told in ["Commerce platform › Services", "Commerce platform › Shop", "… › Services › Rooms", twice[1]] {
+            assert!(drawn.iter().any(|t| t == told), "{theme:?}: {told} in {drawn:?}");
+        }
+        let words = |word: &str| drawn.iter().filter(|t| *t == word).count();
+        assert_eq!(["Include", "Included by"].map(words), [4, 1], "{theme:?}: each keeps its word: {drawn:?}");
+        let listed: Vec<egui::Rect> = ids(&h).iter().filter(|id| id.starts_with(INCLUDES)).map(|id| rect_of(&h, id)).collect();
+        assert!(listed.len() == 5 && listed.windows(2).all(|w| (w[0].bottom() - w[1].top()).abs() < 0.5), "{theme:?}: {listed:?}");
+    });
+}
+
+#[test]
+fn two_hundred_use_cases_that_include_one_are_all_listed_and_reached() {
+    in_both_appearances(|theme| {
+        let Lending { mut h, made, .. } = reserving(theme, SIZE);
+        let mut last = String::new();
+        for n in 0..200 {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let goal = s.execute("uml.use-case.add", &json!({ "owner": made["Shop"], "name": format!("Goal {n:03}") })).unwrap().value["id"].clone();
+            let line = s.execute("uml.include.add", &json!({ "including": goal, "included": made["Check availability"] })).unwrap();
+            last = line.value["id"].as_str().unwrap().into();
+        }
+        select(&mut h, &[&made["Check availability"]]);
+        assert!(painted_has(&h, "Relationships · 200"), "{theme:?}");
+        let at = reached_in_properties(&mut h, &format!("{INCLUDES}{last}"));
+        click(&mut h, at);
+        assert_eq!(called(&h, SAID), "Goal 199 uses the behaviour of Check availability.", "{theme:?}");
+    });
+}
+
 #[test]
 fn the_panel_is_whole_in_every_language() {
     for lang in archforge_ui_egui::i18n::LANGUAGES {
@@ -555,6 +672,9 @@ fn the_panel_is_whole_in_every_language() {
         select(&mut h, &[]);
         let elsewhere = cut_short(&h);
         let english = [
+            "Included by",
+            "Relationships",
+            "takes part",
             "uses the behaviour",
             "use case",
             "After Apply",
@@ -574,6 +694,10 @@ fn the_panel_is_whole_in_every_language() {
             let left: Vec<_> = all.iter().filter(|t| english.iter().any(|e| t.contains(e))).collect();
             assert!(lang.code == "en" || left.is_empty(), "{}: {what}: {left:?}", lang.code);
         };
+        for goal in ["Reserve a book", "Check availability", "Find a copy"] {
+            select(&mut h, &[&made[goal]]);
+            whole(&h, goal);
+        }
         select(&mut h, &[&line]);
         whole(&h, "at rest");
         let row_called = |h: &Window, end: &str, name: &str| rows_of(h, end).into_iter().find(|(_, said)| said.contains(name)).unwrap();

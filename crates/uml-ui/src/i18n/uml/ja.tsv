@@ -990,6 +990,7 @@ str		Interface realization	インターフェース実現
 str		Generalization · model	汎化 · モデル
 str		Include	包含
 str		Include · model	包含 · モデル
+str	relationship row	Include	包含
 str		Included by	包含元
 str		Implementing class	実装クラス
 str		Interface realization · model	インターフェース実現 · モデル
@@ -1139,9 +1140,9 @@ str		would create a cycle	循環になる
 str		Pick another use case first	先に別のユースケースを選んでください
 str		The including use case you picked was removed in the meantime.	包含する側として選んだユースケースはその間に削除されました。
 str		The included use case you picked was removed in the meantime.	包含される側として選んだユースケースはその間に削除されました。
-str		Associations · {n}	関連 · {n}
+str		Relationships · {n}	関係 · {n}
 str		This actor takes part in no use case yet.	このアクターが参加するユースケースはまだありません。
-str		No actor takes part in this use case yet.	このユースケースに参加するアクターはまだいません。
+str		No actor takes part in this use case yet, and no include joins it to another one.	このユースケースに参加するアクターはまだいません。ほかのユースケースと結ぶ包含もありません。
 str		profile not applied	プロファイル未適用
 str		Move	移動
 str		Move {name}	{name} を移動
