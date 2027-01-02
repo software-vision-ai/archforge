@@ -2359,7 +2359,7 @@ nothing changes, and the canvas asks you to choose an existing package.
   type to shorten the list, and pick one to move the actor there. Dragging its row in **Models** onto
   a package does the same, and onto a class it moves into that class's package. The actor stays the
   same one, with its description. When the other package has an actor of that name, the move is
-  refused, the reason shows, and the actor stays where it was. Below it, **Associations** lists the use cases
+  refused, the reason shows, and the actor stays where it was. Below it, **Relationships** lists the use cases
   that the actor takes part in, see
   [Properties of an association](#properties-of-an-association-of-an-actor-and-a-use-case).
 
@@ -2379,8 +2379,8 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
 - **Name.** Two use cases of one owner need different names, whatever the capitals. A use case may be
   named like a class beside it, or like a use case of another owner.
 - **Properties** hold its **Name**, its **Description**, its **Owner** with the whole path, its **Subjects** and
-  its **Associations**, the actors that take part in it. Pick another **Owner** to move it, see
-  [Move a use case](#move-a-use-case).
+  its **Relationships**: the actors that take part in it, the use cases it includes and those that include it. Pick
+  another **Owner** to move it, see [Move a use case](#move-a-use-case).
 - **Subjects.** The subjects of a use case are the classes and components that offer it: *Kiosk* and *Desk*
   both offer *Scan the book*. A subject is not the owner, and neither changes the other. Click a subject to
   select it. An agent adds and removes subjects. Two associated use cases never have a subject in common, see
@@ -2411,14 +2411,14 @@ makes none of these, but it keeps those that a project made elsewhere has. A use
 between two use cases, and no diagram draws the one that ends at a class or a component. Two use cases that are associated so
 must have no subject in common. This is a rule of UML, and Archforge refuses every edit that would break it, an
 agent's as well. **Properties** of such an association are those of an association between classes, see
-[Connect Customer and Order](#4-connect-customer-and-order-an-association), and **Associations** of its actor or
+[Connect Customer and Order](#4-connect-customer-and-order-an-association), and **Relationships** of its actor or
 use case lists it with the others.
 
 ### Properties of an association of an actor and a use case
 
 Click the line of the association on a use case diagram. Or select the actor or the use case and click a row under
-**Associations**. Each row names the element at the other end.
-Where two have the same name, the row also says which package or owner each is in, or, for two associations with the
+**Relationships**. Each row names the element at the other end and says **Association**.
+Where two have the same name, a second line says which package or owner each is in, or, for two associations with the
 same element, the name of the association. New associations appear in the list at once, an agent's as well.
 
 **Properties** then show the association:
@@ -2448,11 +2448,11 @@ A project made elsewhere may give such an association a direction or an aggregat
 sentence, and **Remove direction**, **Remove aggregation** or **Remove composition** takes it away.
 
 While you [view an earlier version](09-versions.md#view-an-earlier-version), the association only shows. The arrows
-and the rows under **Associations** still take you from one element to the next.
+and the rows under **Relationships** still take you from one element to the next.
 
 <!-- picture: workspace-use-case-association light | Properties of the association borrows: its name, the actor Member and the use case Lend a book with an arrow beside each, the sentence Member participates in Lend a book, Cancel and Apply -->
 
-<!-- picture: workspace-use-case-actors dark | Properties of the use case Lend a book: its owner, no subjects, and under Associations the actors Librarian at the desk and Member -->
+<!-- picture: workspace-use-case-actors dark | Properties of the use case Lend a book: its owner, no subjects, and under Relationships the actors Librarian at the desk and Member -->
 
 ### Use cases that include others
 
@@ -2466,14 +2466,43 @@ One use case includes another once, and the other may include others in turn. No
 or through others. Where *Check availability* includes *Find a copy*, an include from *Find a copy* to *Check
 availability* is refused. The reason names the use cases on the way back, in their order.
 
-An include stays with its two use cases through new names and new owners, whatever packages they are in. You move an
-end to another use case on the diagram, and an agent moves either end, or both in one step. Deleting one of the two
-deletes the include with it; the question before counts it among the relationships that go along, and undo brings all
-back.
+An include stays with its two use cases through new names and new owners, whatever packages they are in. You and an
+agent can move either end, or both in one step, to another use case. Deleting one of the two deletes the include with
+it; the question before counts it among the relationships that go along, and undo brings all back.
 
 A project made elsewhere may have use cases that include each other in a circle, or one that includes another twice.
 Archforge opens it, keeps what it has and takes every other edit. It refuses only an include that would be one more of
 either.
+
+### Properties of an include
+
+Click the line of the include on a use case diagram. Or select one of its two use cases and click its row under
+**Relationships**, where it stands among the associations with actors. The row names the other use case: **Include**
+beside it says that the use case selected includes that one, and **Included by** that it is included by that one. Two of
+the same name are told apart as two associations are.
+
+<!-- picture: workspace-include-goal light | Properties of the use case Check availability: under Relationships the use case Find a copy with the word Include, the actor Member with the word Association, and Renew a loan and Reserve a book with the words Included by -->
+
+**Properties** then show the include:
+
+- **Including use case** and **Included use case**, always in this order, each with its whole path. The arrow beside
+  one goes to that use case: it is selected, and the open diagram moves to it if it shows it.
+- A sentence that says what the one takes from the other, such as *Reserve a book uses the behaviour of Check
+  availability.*
+
+An include has no name of its own. To change which use case includes which, open one of the two or both, pick another
+use case and choose **Apply**, as for
+[an association](#properties-of-an-association-of-an-actor-and-a-use-case). The sentence says what will be true, both
+ends move in one undo step, and **Cancel** and Escape leave the include as it was. The include keeps its description,
+and its line goes along as an association's does.
+
+Each list shows every use case of the model. Those that cannot be taken come last, each with the reason: *itself* for
+the use case at the other end, *included already* or *includes it already* for a pair that there is, and *would create a
+cycle*. You can still pick one, when you then pick another use case for the other end too. That is how to turn an
+include round: pick each use case for the end of the other. What counts is the pair after **Apply**. Where that pair is
+not possible, the reason stands in place of the sentence, with the use cases on the way back, and nothing changes.
+
+<!-- picture: workspace-include-properties light | Properties of an include: the including use case Reserve a book and the included use case Check availability with an arrow beside each, the sentence Reserve a book uses the behaviour of Check availability, Cancel and Apply -->
 
 ### Components
 
@@ -2698,6 +2727,22 @@ it keeps off the use cases, the lines and the names around it.
 
 <!-- picture: workspace-include-lines light | A use case diagram of a library: Reserve a book and Renew a loan each with a dashed arrow marked «include» to Check availability, which includes Find a copy; the actor Member is joined to the first two by plain lines -->
 
+You can do the same from the keyboard. Select the one use case that includes, take the tool with **Include**, and press
+Enter, on the canvas or on the tool's button. **Include a use case** opens, with the name of that use case after
+**From**. It lists the other use cases of this diagram, each with its owner:
+
+- The arrow keys, Page Up and Page Down choose one. Type part of a name or of an owner to shorten the list. A click
+  chooses too.
+- Enter or **Include** makes the include, as if you had dragged the line.
+- Escape, **Cancel** or a click beside the dialog makes nothing, and the keyboard is back where it was.
+
+Use cases that cannot be included stand last and dimmed, with the reason: *included already* or *would create a cycle*.
+When an agent takes the use case you chose off the diagram meanwhile, the dialog says so and waits for another choice.
+When the use case after **From** or the diagram itself goes, the dialog closes, nothing is included and the canvas says
+why.
+
+<!-- picture: workspace-include-target light | Include a use case over the diagram, From Reserve a book: the field Find a use case, under Choose the included goal the use cases Find a copy, Look up a shelf and Send receipt with their owners, then Check availability, included already, and Renew a loan, would create a cycle, and the keys above Cancel and Include -->
+
 An include begins at a use case and ends at another. Press on anything else, and the canvas says so at once. While you
 drag, it says what letting go would do, as it does for an association. Let go anywhere but on a use case, and nothing is
 made.
@@ -2714,8 +2759,9 @@ order. No relationship was created, and **Close**, Enter or Escape takes you bac
 
 <!-- picture: workspace-include-cycle light | The dialog This would create an include cycle over the diagram: Check availability → Reserve a book, the sentence that Reserve a book already includes Check availability, No relationship was created, and Close -->
 
-To move an end, select the line with the **Select** tool and drag the end's handle onto another use case. The include
-keeps its description and its look, and its line loses its bends. Where the move would close a circle, the same dialog
+To move an end, select the line with the **Select** tool and drag the end's handle onto another use case, or pick
+another one in [Properties](#properties-of-an-include). The include keeps its description and its look, and its line
+loses its bends. Where the move would close a circle, the same dialog
 says that the relationship was not changed. Where the one includes the other already, the canvas says so and the line
 stays.
 

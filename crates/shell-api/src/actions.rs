@@ -29,6 +29,12 @@ pub fn plain_press(input: &egui::InputState, key: Key) -> bool {
     input.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. } if *k == key && plain(modifiers)))
 }
 
+pub fn fresh_press(input: &egui::InputState, key: Key) -> bool {
+    let fresh =
+        |e: &egui::Event| matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, modifiers, .. } if *k == key && modifiers.is_none());
+    input.events.iter().any(fresh)
+}
+
 fn plain(held: &Modifiers) -> bool {
     !(held.command || held.ctrl || held.mac_cmd || held.alt)
 }

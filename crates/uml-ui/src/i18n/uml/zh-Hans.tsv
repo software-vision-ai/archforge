@@ -497,6 +497,7 @@ str		operation	操作
 str		constraint	约束
 str		element	元素
 str		itself	自身
+str	use case	itself	自身
 str		inside it	在其内部
 str		owns none	不拥有
 str		{kind} {name} already holds that name	{kind} {name} 已使用该名称
@@ -724,6 +725,19 @@ str		Drop the line on an actor	请将线放在参与者上
 str		Draw an include from a use case to the use case it includes	请从一个用例向它所包含的用例画包含关系
 str		Drop the line on the use case to include	请将线放在要包含的用例上
 str		Let go to include this use case	松开以包含此用例
+str		Include a use case	包含一个用例
+str		From {name}	从 {name}
+str		Find a use case	查找用例
+str		Choose the included goal	选择被包含用例
+str		Choose a goal	选择用例
+str	key	Enter	Enter
+str	key	Esc	Esc
+str	button	Include	包含
+str		No use case matches. Type another name or owner.	没有匹配的用例。请输入其他名称或所有者。
+str		This diagram shows no other use case. Cancel, and place the one to include on the diagram first.	此图未显示其他用例。请取消，并先将要包含的用例放置到图中。
+str		The chosen use case is no longer on this diagram.	所选用例已不在此图中。
+str		The including use case is no longer on this diagram, so nothing was included.	包含方用例已不在此图中，因此未包含任何用例。
+str		The diagram was removed, so nothing was included.	该图已被移除，因此未包含任何用例。
 str		Let go to move this end here	松开以将此端移到这里
 str		Drop this end on another use case	请将此端放在另一个用例上
 str		Drop this end on another actor	请将此端放在另一个参与者上
@@ -846,7 +860,7 @@ str		Package access	包访问
 str		Package import «import»: from the importing package to the imported one, its members passed on	包导入 «import»：从导入包指向被导入包，其成员向外传递
 str		Package access «access»: from the importing package to the imported one, its members kept to it	包访问 «access»：从导入包指向被导入包，其成员仅限该包使用
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	包合并 «merge»：从接收包指向被合并包，其内容合并到接收包中
-str		Include «include»: from the including use case to the included one	包含关系 «include»：从包含方用例指向被包含用例
+str		Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include	包含关系 «include»：从包含方用例指向被包含用例。选中一个用例后，按 Enter 列出可包含的用例
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
@@ -874,6 +888,7 @@ str		Relationship kinds	关系类型
 str		Shared	共享
 str		Drag a line end onto another class.	将线的一端拖到另一个类上。
 str		Drag a line end onto another actor or use case.	将线的一端拖到另一个参与者或用例上。
+str		Drag a line end onto another use case.	将线的一端拖到另一个用例上。
 str		Drag a line end onto another class or package.	将线的一端拖到另一个类或包上。
 str		Drag the class end onto another class, the interface end onto another interface.	将类一端拖到另一个类上，将接口一端拖到另一个接口上。
 str		End at {class}	{class} 端
@@ -1006,6 +1021,7 @@ str		Interface realization	接口实现
 str		Generalization · model	泛化 · 模型
 str		Include	包含关系
 str		Include · model	包含关系 · 模型
+str	relationship row	Include	包含
 str		Included by	被包含于
 str		Implementing class	实现类
 str		Interface realization · model	接口实现 · 模型
@@ -1145,9 +1161,19 @@ str		It is a composition: {whole} is the whole, {part} its part.	它是组合：
 str		Remove direction	移除方向
 str		Remove aggregation	移除聚合
 str		Remove composition	移除组合
-str		Associations · {n}	关联 · {n}
+str		Including use case	包含方用例
+str		Included use case	被包含用例
+str		{including} uses the behaviour of {included}.	{including} 使用 {included} 的行为。
+str		After Apply, {including} uses the behaviour of {included}.	应用后，{including} 使用 {included} 的行为。
+str		includes it already	已包含它
+str		included already	已被包含
+str		would create a cycle	会形成循环
+str		Pick another use case first	请先选择另一个用例
+str		The including use case you picked was removed in the meantime.	所选的包含方用例在此期间已被移除。
+str		The included use case you picked was removed in the meantime.	所选的被包含用例在此期间已被移除。
+str		Relationships · {n}	关系 · {n}
 str		This actor takes part in no use case yet.	此参与者尚未参与任何用例。
-str		No actor takes part in this use case yet.	尚无参与者参与此用例。
+str		No actor takes part in this use case yet, and no include joins it to another one.	尚无参与者参与此用例，也没有包含关系将它与其他用例相连。
 str		profile not applied	配置文件未应用
 str		Move	移动
 str		Move {name}	移动 {name}

@@ -342,6 +342,14 @@ impl State {
         self.menu_open() || (self.menu_at_start && !self.menu_out_of_sight)
     }
 
+    pub fn open_this_frame(&self) -> bool {
+        self.menu_open_this_frame() || self.open_elsewhere
+    }
+
+    pub fn keys_free(&self, ui: &egui::Ui) -> bool {
+        !self.open_this_frame() && keys_at_start(ui).is_none()
+    }
+
     pub fn draws_menu(&mut self) {
         self.menu_drawn = true;
     }
@@ -880,10 +888,23 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
     (picked, m)
 }
 
+#[derive(Default)]
 pub struct ListRow {
     pub icon: Option<&'static ux::Icon>,
     pub parts: Vec<String>,
+    pub owner: Vec<String>,
     pub note: String,
+    pub refused: bool,
+}
+
+impl ListRow {
+    fn said(&self) -> String {
+        let name = self.parts.join(PATH_SEP);
+        match self.owner.as_slice() {
+            [] => name,
+            owner => fmt(&tr("{name} · {where}"), &[("name", &name), ("where", &owner.join(PATH_SEP))]),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1146,6 +1167,7 @@ fn pressed_outside(ui: &egui::Ui, inside: &[Rect]) -> bool {
 
 const MENU_ROW: f32 = 30.0;
 const READABLE: f32 = 48.0;
+const OWNER_LEAST: f32 = 0.4;
 const WHOLE_PATH: f32 = 320.0;
 const FILTER_LINE: f32 = 24.0;
 const TICK: f32 = 22.0;
@@ -1298,7 +1320,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     let measured: RefCell<std::collections::HashMap<String, f32>> = RefCell::default();
     for i in shown {
         let listed = list.and_then(|list| (list.row)(i));
-        let item = listed.as_ref().map(|row| row.parts.join(PATH_SEP)).or_else(|| items.get(i).cloned()).unwrap_or_default();
+        let item = listed.as_ref().map(ListRow::said).or_else(|| items.get(i).cloned()).unwrap_or_default();
         let key = key_of(i).unwrap_or((Cow::from(&item), ""));
         let nth = nths.get(i.saturating_sub(first)).copied().unwrap_or(0);
         let row =
@@ -1340,7 +1362,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let whole = (row.right() - 10.0 - taken - text_at).max(0.0);
         let small = if list.is_some() { types::CAPTION } else { types::SMALL };
         let kept = note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, small, p.text_muted, Some(whole / 2.0)));
-        let room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
+        let mut room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
         if let Some(g) = mark {
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
         }
@@ -1354,11 +1376,25 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         };
         let fits = |t: &str, room: f32| width(t) <= room;
         let mut folded = false;
+        let text_top = row.top() + (sizes.tall - 15.0) / 2.0;
+        let cut = |list: MenuList<'_>, parts: &[String], from: usize, room: f32| {
+            let telling = || (list.telling)(i).into_iter().filter_map(|part| part.checked_sub(from).filter(|part| *part < parts.len())).collect();
+            ux::cut_around(parts, PATH_SEP, telling, |part| (list.beside)(i, from + part), room, READABLE, width)
+        };
+        if let Some((list, row)) = list.zip(listed.as_ref().filter(|row| !row.owner.is_empty())) {
+            let beside = room - 12.0 - width(&row.parts.join(PATH_SEP));
+            let (shown, cut) = cut(list, &row.owner, 0, beside.max(room * OWNER_LEAST));
+            folded |= cut;
+            let set = ux::galley(&paint, &shown, types::SMALL, p.text_muted, None);
+            let wide = set.size().x;
+            paint.galley(pos2(text_at + room - wide, text_top), set, p.text_muted.into());
+            room = (room - wide - 12.0).max(0.0);
+        }
         let parts = listed.as_ref().map(|row| row.parts.as_slice()).or_else(|| item_parts.get(i).map(Vec::as_slice));
         let shown = match parts.filter(|parts| !parts.is_empty()) {
             Some(parts) => {
                 let (shown, cut) = match list {
-                    Some(list) => ux::cut_around(parts, PATH_SEP, || (list.telling)(i), |part| (list.beside)(i, part), room, READABLE, width),
+                    Some(list) => cut(list, parts, listed.as_ref().map_or(0, |row| row.owner.len()), room),
                     None => ux::cut_front(parts, PATH_SEP, |t| fits(t, room)),
                 };
                 folded |= cut;
@@ -1366,8 +1402,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             }
             None => item.clone(),
         };
-        let muted = off || refused.get(i).copied().unwrap_or_default();
-        let text_top = row.top() + (sizes.tall - 15.0) / 2.0;
+        let muted = off || refused.get(i).copied().or(listed.as_ref().map(|row| row.refused)).unwrap_or_default();
         let drawn = ux::text(&paint, pos2(text_at, text_top), &shown, types::SMALL, if muted { p.text_muted } else { p.text }, Some(room));
         if let Some(g) = kept {
             paint.galley(pos2(text_at + whole - g.size().x, text_top), g, p.text_muted.into());

@@ -1,5 +1,6 @@
 use archforge_diagram::Notation;
 use archforge_mof::{Obj, Store, Uuid};
+use archforge_shell_api::actions::fresh_press;
 use archforge_shell_api::canvas::{Drawing, Tool, View};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::editing::Action;
@@ -7,9 +8,10 @@ use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone, Press, ToolUse};
 use archforge_shell_api::notation_ui::NotationUi;
 use archforge_shell_api::widgets::Registry;
-use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
+use egui::{Key, Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
+use crate::uml_choose_target;
 use crate::uml_classifier::Classifier;
 use crate::uml_figures::{self, Figure};
 use crate::uml_new_element::{self, ACTOR, USE_CASE};
@@ -229,6 +231,14 @@ impl DiagramKind for UmlUseCaseKind {
             uml_system::TOOL => uml_system::place(cx, d, (x, y)),
             _ => uml_new_element::open(cx, tool, d, (x, y)),
         }
+    }
+
+    fn keys(&self, cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
+        ui.input(|i| fresh_press(i, Key::Enter)) && uml_choose_target::open(cx, d)
+    }
+
+    fn tool_entered(&self, cx: &mut Ctx, d: Obj) -> bool {
+        uml_choose_target::open(cx, d)
     }
 
     fn pointer(&self, cx: &CtxRef, press: &Press<'_>) -> Option<Action> {

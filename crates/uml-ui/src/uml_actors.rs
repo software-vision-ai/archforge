@@ -35,7 +35,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     let at = pos2(left, y + 17.0 + FIELD + 12.0);
     let owner = package_select(cx, ui, p, at, width, OWNER_ID, &tr("Owner"), &here, menus::ACTOR_OWNER);
     let none = tr("This actor takes part in no use case yet.");
-    let y = crate::uml_participation::section(cx, ui, p, r, owner.bottom() + 16.0, actor, &none);
+    let y = crate::uml_related::section(cx, ui, p, r, owner.bottom() + 16.0, actor, &none);
     problems_section_cx(cx, ui, p, r, y, actor);
     if cx.panels.menu == Some(menus::ACTOR_OWNER)
         && let Some(to) = package_menu(cx, ui, p, owner, OWNER_ID)

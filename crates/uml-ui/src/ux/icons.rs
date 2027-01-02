@@ -80,6 +80,18 @@ pub const TOOL_PRIMITIVE_TYPE: Icon = Icon {
         C([6.5, 4.5], [5.395, 4.5], [4.5, 5.395], [4.5, 6.5]),
     ],
 };
+pub const INCLUDE: Icon = Icon {
+    size: [14.0, 8.0],
+    stroke: 1.2,
+    standard_size: Some(14.0),
+    segments: &[
+        L([0.0, 4.0], [2.5, 4.0]),
+        L([4.5, 4.0], [7.0, 4.0]),
+        L([9.0, 4.0], [14.0, 4.0]),
+        L([10.5, 0.5], [14.0, 4.0]),
+        L([10.5, 7.5], [14.0, 4.0]),
+    ],
+};
 pub const ATTRIBUTE: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.3,

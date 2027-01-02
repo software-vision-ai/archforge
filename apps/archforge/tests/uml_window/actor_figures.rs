@@ -1,5 +1,6 @@
 use super::actors::{added, agent, row};
 use super::effective::cut_short;
+use super::participation_lines::KINDS;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at as object, doc, library, reopened, run, select, tap, typed, undo};
 use super::*;
@@ -2040,6 +2041,28 @@ fn a_drawing_gives_its_last_end_back_after_a_click_beside_the_rows_of_models() {
         click(&mut h, on_row);
         tap(&mut h, pressed);
         assert_eq!((ends(&h), h.state().explorer.delete.is_some()), (1, true), "{pressed:?} on a row asks about it, and leaves the drawing");
+    }
+}
+
+#[test]
+fn a_drawing_waits_for_an_enter_of_its_own() {
+    const MADE: &str = "Add n-ary association";
+    for what in ["a name kept", "the menu of kinds"] {
+        let (mut h, made, _) = drawing(3);
+        select(&mut h, &[&made["Loan"]]);
+        if what == "a name kept" {
+            tap(&mut h, Key::F2);
+            retype(&mut h, "Loan of a book");
+        } else {
+            press(&mut h, KINDS);
+        }
+        tap(&mut h, Key::Enter);
+        assert!(ends(&h) == 3 && undo_label(&h).as_deref() != Some(MADE), "{what}: {:?}", undo_label(&h));
+        if what == "the menu of kinds" {
+            press(&mut h, KINDS);
+        }
+        tap(&mut h, Key::Enter);
+        assert_eq!((ends(&h), undo_label(&h).as_deref()), (0, Some(MADE)), "{what}");
     }
 }
 

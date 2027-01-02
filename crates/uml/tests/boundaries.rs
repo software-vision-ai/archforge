@@ -435,3 +435,25 @@ fn arranging_keeps_every_boundary_and_its_size() {
         }
     }
 }
+
+#[test]
+fn a_boundary_stays_under_a_line_that_a_goal_as_large_steps_off() {
+    let passed = |in_the_way: &str| {
+        let (mut s, f) = desk();
+        let goals = ["Reserve", "Check", "Find"].map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": f.services, "name": name })));
+        for (from, to) in [(0, 1), (1, 2)] {
+            run(&mut s, "uml.include.add", json!({ "including": goals[from], "included": goals[to] }));
+        }
+        let [_, _, find] = goals.each_ref().map(|goal| place(&mut s, &f.goals, goal, (0.0, 0.0)));
+        let big = place(&mut s, &f.goals, if in_the_way == "a boundary" { &f.desk } else { &f.lend }, (0.0, 0.0));
+        run(&mut s, "diagram.resize", json!({ "node": big, "width": SIZE[0], "height": SIZE[1] }));
+        let note = run(&mut s, "diagram.note", json!({ "diagram": f.goals, "text": "Both are new" }));
+        run(&mut s, "diagram.connect-all", json!({ "diagram": f.goals }));
+        let links = [&big, &find].map(|to| run(&mut s, "diagram.link-note", json!({ "diagram": f.goals, "note": note, "target": to })));
+        one_step(&mut s, "diagram.arrange", json!({ "diagram": f.goals }));
+        let grid = grid(&s, &f.goals);
+        let (figure, past) = (grid.outline(obj(s.doc(), &big)).unwrap(), grid.line(obj(s.doc(), &links[1])).unwrap());
+        past.windows(2).any(|leg| figure.first_met(leg[0], leg[1]).is_some())
+    };
+    assert_eq!(["a goal", "a boundary"].map(passed), [false, true], "a line is seen over a boundary");
+}

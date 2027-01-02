@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::explorer::fresh_name;
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
 use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{Detail, Inside, NotationUi, Row, Subject, Tree};
 use archforge_shell_api::owner_names::{Offer, OwnerNames};
@@ -52,7 +52,7 @@ pub(crate) fn owner_rows(uis: &[&'static dyn NotationUi], store: &Store, owners:
 
 fn in_short(problem: OwnerProblem) -> String {
     match problem {
-        OwnerProblem::Itself => tr("itself"),
+        OwnerProblem::Itself => tr_ctx("use case", "itself"),
         OwnerProblem::Inside => tr("inside it"),
         OwnerProblem::NameTaken(_) => tr("name taken"),
         OwnerProblem::BuiltIn => tr("built-in type"),
@@ -170,7 +170,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
         false => owner_select(cx, ui, p, below_name, width, OWNER_ID, &tr("Owner"), &path, &owner_kind, menus::USE_CASE_OWNER),
     };
     let y = subjects_section(cx, ui, p, r, field.bottom() + 16.0, &subjects);
-    let y = crate::uml_participation::section(cx, ui, p, r, y, goal, &tr("No actor takes part in this use case yet."));
+    let y =
+        crate::uml_related::section(cx, ui, p, r, y, goal, &tr("No actor takes part in this use case yet, and no include joins it to another one."));
     problems_section_cx(cx, ui, p, r, y, goal);
     if cx.panels.menu == Some(menus::USE_CASE_OWNER)
         && !cx.looking_only

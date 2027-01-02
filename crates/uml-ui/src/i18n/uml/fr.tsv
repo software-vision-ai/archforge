@@ -497,6 +497,7 @@ str		operation	opération
 str		constraint	contrainte
 str		element	élément
 str		itself	lui-même
+str	use case	itself	lui-même
 str		inside it	à l’intérieur
 str		owns none	n’en possède aucun
 str		{kind} {name} already holds that name	{kind} {name} porte déjà ce nom
@@ -724,6 +725,19 @@ str		Drop the line on an actor	Déposez la ligne sur un acteur
 str		Draw an include from a use case to the use case it includes	Tracez une inclusion d’un cas d’utilisation vers le cas d’utilisation qu’il inclut
 str		Drop the line on the use case to include	Déposez la ligne sur le cas d’utilisation à inclure
 str		Let go to include this use case	Relâchez pour inclure ce cas d’utilisation
+str		Include a use case	Inclure un cas d’utilisation
+str		From {name}	De {name}
+str		Find a use case	Rechercher un cas d’utilisation
+str		Choose the included goal	Choisissez le cas d’utilisation inclus
+str		Choose a goal	Choisir un cas
+str	key	Enter	Entrée
+str	key	Esc	Échap
+str	button	Include	Inclure
+str		No use case matches. Type another name or owner.	Aucun cas d’utilisation ne correspond. Saisissez un autre nom ou un autre propriétaire.
+str		This diagram shows no other use case. Cancel, and place the one to include on the diagram first.	Ce diagramme ne montre aucun autre cas d’utilisation. Annulez et placez d’abord celui à inclure sur le diagramme.
+str		The chosen use case is no longer on this diagram.	Le cas d’utilisation choisi n’est plus dans ce diagramme.
+str		The including use case is no longer on this diagram, so nothing was included.	Le cas d’utilisation qui inclut n’est plus dans ce diagramme, donc rien n’a été inclus.
+str		The diagram was removed, so nothing was included.	Le diagramme a été supprimé, donc rien n’a été inclus.
 str		Let go to move this end here	Relâchez pour déplacer cette extrémité ici
 str		Drop this end on another use case	Déposez cette extrémité sur un autre cas d’utilisation
 str		Drop this end on another actor	Déposez cette extrémité sur un autre acteur
@@ -846,7 +860,7 @@ str		Package access	Accès au paquetage
 str		Package import «import»: from the importing package to the imported one, its members passed on	Importation de paquetage «import» : du paquetage importateur au paquetage importé, ses membres transmis
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Accès au paquetage «access» : du paquetage importateur au paquetage importé, ses membres gardés pour lui
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Fusion de paquetages «merge» : du paquetage receveur au paquetage fusionné, son contenu fusionné en lui
-str		Include «include»: from the including use case to the included one	Inclusion «include» : du cas d’utilisation qui inclut à celui qui est inclus
+str		Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include	Inclusion «include» : du cas d’utilisation qui inclut à celui qui est inclus. Avec un cas d’utilisation sélectionné, Entrée liste ceux à inclure
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
@@ -874,6 +888,7 @@ str		Relationship kinds	Types de relation
 str		Shared	Partagée
 str		Drag a line end onto another class.	Faites glisser une extrémité de la ligne sur une autre classe.
 str		Drag a line end onto another actor or use case.	Faites glisser une extrémité de la ligne sur un autre acteur ou cas d’utilisation.
+str		Drag a line end onto another use case.	Faites glisser une extrémité de la ligne sur un autre cas d’utilisation.
 str		Drag a line end onto another class or package.	Faites glisser une extrémité de la ligne sur une autre classe ou un autre paquetage.
 str		Drag the class end onto another class, the interface end onto another interface.	Faites glisser l’extrémité de la classe sur une autre classe, et celle de l’interface sur une autre interface.
 str		End at {class}	Extrémité sur {class}
@@ -1006,6 +1021,7 @@ str		Interface realization	Réalisation d’interface
 str		Generalization · model	Généralisation · modèle
 str		Include	Inclusion
 str		Include · model	Inclusion · modèle
+str	relationship row	Include	Inclut
 str		Included by	Inclus par
 str		Implementing class	Classe qui implémente
 str		Interface realization · model	Réalisation d’interface · modèle
@@ -1145,9 +1161,19 @@ str		It is a composition: {whole} is the whole, {part} its part.	C’est une com
 str		Remove direction	Retirer la direction
 str		Remove aggregation	Retirer l’agrégation
 str		Remove composition	Retirer la composition
-str		Associations · {n}	Associations · {n}
+str		Including use case	Cas d’utilisation qui inclut
+str		Included use case	Cas d’utilisation inclus
+str		{including} uses the behaviour of {included}.	{including} utilise le comportement de {included}.
+str		After Apply, {including} uses the behaviour of {included}.	Après Appliquer, {including} utilise le comportement de {included}.
+str		includes it already	l’inclut déjà
+str		included already	déjà inclus
+str		would create a cycle	créerait un cycle
+str		Pick another use case first	Choisissez d’abord un autre cas d’utilisation
+str		The including use case you picked was removed in the meantime.	Le cas d’utilisation choisi comme celui qui inclut a été supprimé entre-temps.
+str		The included use case you picked was removed in the meantime.	Le cas d’utilisation choisi comme inclus a été supprimé entre-temps.
+str		Relationships · {n}	Relations · {n}
 str		This actor takes part in no use case yet.	Cet acteur ne participe encore à aucun cas d’utilisation.
-str		No actor takes part in this use case yet.	Aucun acteur ne participe encore à ce cas d’utilisation.
+str		No actor takes part in this use case yet, and no include joins it to another one.	Aucun acteur ne participe encore à ce cas d’utilisation et aucune inclusion ne le relie à un autre.
 str		profile not applied	profil non appliqué
 str		Move	Déplacer
 str		Move {name}	Déplacer {name}

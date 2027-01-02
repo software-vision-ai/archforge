@@ -701,6 +701,10 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         let at = at(n);
         notations.node_outline(store, n, &at).map_or(at, |outline| outline.extent())
     };
+    let moved = archforge_diagram::grid::Figures::placed(drawn.iter().map(|(n, (at, _))| {
+        let outline = notations.node_outline(store, *n, at);
+        (*n, grid.depth(*n), *at, outline.unwrap_or(archforge_diagram::grid::Outline::whole(*at)))
+    }));
     let spreads = (!drawn.is_empty()).then(|| archforge_diagram::route::spreads(store, d, |e| notations.line_hidden(store, e), drawn_at));
     let draw = Drawing {
         p,
@@ -719,6 +723,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         grid,
         spreads,
         drawn,
+        moved,
         hovered: live.hovered,
         end_drag: live.end_drag,
         segment_drag: live.segment_drag,
@@ -1752,7 +1757,13 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let resp = control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live).on_hover_text(hint.as_str());
         widgets::say_on(&resp, active);
         if widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref()).clicked() {
-            arm(shell, picked);
+            let entered = active && !shell.panels.open_this_frame() && ui.input(|i| crate::actions::fresh_press(i, egui::Key::Enter));
+            let taken = kind.zip(drawn_diagram(shell)).is_some_and(|(k, d)| entered && shell.cx(|cx| k.tool_entered(cx, d)));
+            if taken {
+                ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));
+            } else {
+                arm(shell, picked);
+            }
         }
         if let Some(chevron) = tool.chevron {
             let at = t.left() + x + b.width() + 2.0;

@@ -1,7 +1,9 @@
 use egui::{Key, Modifiers};
 
 pub use archforge_shell_api::actions::Keys;
-pub(crate) use archforge_shell_api::actions::{chord_press, held_exactly, plain_press, take, take_alone, take_plain, take_with_any_modifiers};
+pub(crate) use archforge_shell_api::actions::{
+    chord_press, fresh_press, held_exactly, plain_press, take, take_alone, take_plain, take_with_any_modifiers,
+};
 
 use crate::i18n::{tr, tr_ctx};
 use crate::state::{RecentSort, RecentView};

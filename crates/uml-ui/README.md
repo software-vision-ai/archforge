@@ -59,7 +59,11 @@ each: the words, the ids, the command, who may own one, any package or classifie
 person can do instead where the name is taken. The System boundary tool, `uml_system`, makes what the menu of its chevron says, kept in
 `UmlState::system`; that menu and the classifier tool's are one, `uml_tool_menu`. Its first choice, Existing system, opens the dialog
 `uml_choose`, which lists elements of the model by their paths and picks one: whoever opens it implements `Choice`, its words, the
-elements it offers, when it is over and what a pick does, and hands it to `uml_choose::open`. What is reached in it is an element, whatever
+elements it offers, each with the reason where it cannot be taken, when it is over and what a pick does, and hands it to
+`uml_choose::open`. Without `Words::asks` a click on a row or Enter picks it at once. With it the dialog asks: a row is the name with the
+owner's path and the reason after it, a click only reaches it, and Enter or the button confirms; Cancel and Escape give the keyboard
+back to where it was. `uml_choose_target` opens it so for the use case to include (AR-978), from the `keys` of the use case diagram's
+kind and from its `tool_entered`, and a pick makes what a drag makes, through `uml_use_case_lines::draw`. What is reached in it is an element, whatever
 an agent adds or removes beside it, and no two rows with different paths read the same as far as a row has room: it tells `ux::cut_around`
 which parts tell a row from others and which names those have there. It reads the names anew when the model or the language changes, and
 builds what a row shows only for the rows in sight. The form's name,
@@ -67,12 +71,14 @@ suggested or typed, and its owner, chosen or gone, are followed in the model on 
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
 cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
-actor's Owner, a component's Owner and an object's Package open too; Properties of an association of an actor and a use case,
-`uml_participation`: the two selects, opened by the same list, each with the button that
+actor's Owner, a component's Owner and an object's Package open too; Properties of a relationship between two roles,
+`uml_roles`: a select for each role, opened by the same list, each with the button that
 goes to its element, what the two do in a sentence or why the pair is refused, Cancel and Apply over a `Pick` that
-holds the ends picked and sends only those, brought into view after each pick, and that an end of the line can be dragged too; the direction or the aggregation that a file gives it, in words with the
-button that removes it; and `uml_participation::section`, the one section Associations of an actor's and a use case's
-Properties; its Relationship tool, which is the structure
+holds the ends picked and sends only those, brought into view after each pick, and that an end of the line can be dragged too. A `Kind`
+tells it the roles, the candidates with their reasons, the sentence and the ids, and draws what is its own above and below: `uml_participation`,
+an association of an actor and a use case, draws its name and the direction or the aggregation that a file gives it, in words with the
+button that removes it, and `uml_inclusion`, an include, asks `inclusions::Choice` once for the use case at the other end; `uml_related::section`, the one section Relationships of an actor's and a use case's
+Properties, a row for each association and each include with what it says of the element at the other end; its Relationship tool, which is the structure
 diagram's in `uml_relate` with what a diagram offers, and the kind chosen on it, said once in `uml_relate::On`: here
 Association, drawn between an actor and a use case, and Include, from a use case to the one it includes (AR-978).
 `uml_use_case_lines` holds how each is drawn: one `Landing` says what letting a line or a moved end go would do, so the

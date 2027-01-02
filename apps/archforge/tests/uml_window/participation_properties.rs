@@ -61,7 +61,7 @@ pub(super) fn called(h: &Window, id: &str) -> String {
     said(h, id).unwrap_or_else(|| panic!("no {id} in {:?}", ids(h))).0
 }
 
-fn off(h: &Window, id: &str) -> bool {
+pub(super) fn off(h: &Window, id: &str) -> bool {
     said(h, id).unwrap_or_else(|| panic!("no {id}")).1
 }
 
@@ -69,7 +69,7 @@ pub(super) fn there(h: &Window, id: &str) -> bool {
     ids(h).iter().any(|i| i == id)
 }
 
-fn rows_of(h: &Window, select: &str) -> Vec<(String, String)> {
+pub(super) fn rows_of(h: &Window, select: &str) -> Vec<(String, String)> {
     use egui_kittest::kittest::NodeT as _;
     let items = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::MenuItem;
     let said: Vec<(egui::Rect, String)> =
@@ -79,7 +79,7 @@ fn rows_of(h: &Window, select: &str) -> Vec<(String, String)> {
     ids(h).into_iter().filter(row).map(|id| (id.clone(), at(&id).unwrap_or_else(|| panic!("{id} says nothing")))).collect()
 }
 
-fn listed(h: &mut Window, select: &str) -> Vec<String> {
+pub(super) fn listed(h: &mut Window, select: &str) -> Vec<String> {
     press(h, select);
     let rows = rows_of(h, select).into_iter().map(|(_, said)| said).collect();
     tap(h, Key::Escape);
@@ -99,7 +99,7 @@ fn ends(h: &Window, line: &str) -> [String; 2] {
     [of.actor, of.goal].map(|o| st.uuid(o).unwrap().to_string())
 }
 
-fn has_keyboard(h: &Window, id: &str) -> bool {
+pub(super) fn has_keyboard(h: &Window, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
 }
 
@@ -621,7 +621,7 @@ fn an_actor_and_a_use_case_list_their_associations() {
         let row = |line: &str| format!("{LISTED}.{}", made[line]);
         let services = "Commerce platform › Services";
         select(&mut h, &[&made["Member"]]);
-        assert!(painted_has(&h, "Associations · 2"), "{theme:?}: {:?}", painted(&h));
+        assert!(painted_has(&h, "Relationships · 2"), "{theme:?}: {:?}", painted(&h));
         let lends = format!("Lend a book · Association · borrows · {services}");
         assert_eq!(listed_at(&h), [lends, format!("Renew a loan · Association · {services}")], "{theme:?}");
         assert!(painted(&h).iter().filter(|t| *t == "Association").count() == 2, "{theme:?}: {:?}", painted(&h));
@@ -642,15 +642,19 @@ fn an_actor_and_a_use_case_list_their_associations() {
         assert_eq!(selected(&h), [made["lends"].clone()], "{theme:?}");
 
         select(&mut h, &[&made["Shop.Member"]]);
-        assert!(painted_has(&h, "Associations · 0") && painted_has(&h, "This actor takes part in no use case yet."), "{theme:?}");
+        assert!(painted_has(&h, "Relationships · 0") && painted_has(&h, "This actor takes part in no use case yet."), "{theme:?}");
         select(&mut h, &[&made["Scan the book"]]);
-        assert!(painted_has(&h, "Associations · 0") && painted_has(&h, "No actor takes part in this use case yet."), "{theme:?}");
+        assert!(
+            painted_has(&h, "Relationships · 0")
+                && painted_has(&h, "No actor takes part in this use case yet, and no include joins it to another one."),
+            "{theme:?}"
+        );
         for actor in ["Member", "Shop.Member"] {
             agent(&mut h, "uml.association.add", json!({ "from": made[actor], "to": made["Scan the book"] }));
             select(&mut h, &[&made["Scan the book"]]);
         }
-        assert!(painted_has(&h, "Associations · 2"), "{theme:?}");
-        for told in ["… › Services", "… › Shop"] {
+        assert!(painted_has(&h, "Relationships · 2"), "{theme:?}");
+        for told in ["Commerce platform › Services", "Commerce platform › Shop"] {
             assert!(painted_has(&h, told), "{theme:?}: two of one name: {told} in {:?}", painted(&h));
         }
     });
@@ -680,7 +684,7 @@ fn two_hundred_associations_are_all_listed_and_reached() {
             last = s.execute("uml.association.add", &json!({ "from": made["Librarian"], "to": goal })).unwrap().value["id"].as_str().unwrap().into();
         }
         select(&mut h, &[&made["Librarian"]]);
-        assert!(painted_has(&h, "Associations · 201"), "{theme:?}");
+        assert!(painted_has(&h, "Relationships · 201"), "{theme:?}");
         let id = format!("{LISTED}.{last}");
         let at = reached_in_properties(&mut h, &id);
         click(&mut h, at);
@@ -721,7 +725,7 @@ fn associations_that_only_a_file_has_are_listed_and_read_true() {
         ] {
             assert!(rows.contains(&row), "{theme:?}: {row} in {rows:?}");
         }
-        assert!(painted_has(&h, "Associations · 6"), "{theme:?}");
+        assert!(painted_has(&h, "Relationships · 6"), "{theme:?}");
         for told in ["borrows", "borrows again"] {
             assert!(painted(&h).iter().any(|t| t == told), "{theme:?}: two of one pair: {told} in {:?}", painted(&h));
         }

@@ -90,14 +90,19 @@ pub(super) fn row_of(h: &Window, said: &str) -> String {
 }
 
 pub(super) fn reached(h: &Window) -> Option<String> {
+    reached_in(h, SEARCH, ROW)
+}
+
+pub(super) fn reached_in(h: &Window, search: &str, row: &str) -> Option<String> {
     use egui_kittest::kittest::NodeT as _;
     let root = h.root();
     let node = |id| root.children_recursive().find(|n| n.accesskit_node().locate().0 == id);
-    let field = node(archforge_ui_egui::widgets::egui_id(SEARCH).accesskit_id()).expect("the field is drawn");
-    let row = field.accesskit_node().data().active_descendant()?;
-    let said = node(row).expect("the row reached is drawn").accesskit_node().label().unwrap();
+    let field = node(archforge_ui_egui::widgets::egui_id(search).accesskit_id()).expect("the field is drawn");
+    let active = field.accesskit_node().data().active_descendant()?;
+    let said = node(active).expect("the row reached is drawn").accesskit_node().label().unwrap();
     let tint = palette(h.state().state.theme == ThemeKind::Dark).accent_tint.into();
-    let area = rect_of(h, &row_of(h, &said));
+    let (id, _) = rows_under(h, row).into_iter().find(|(_, row)| *row == said).unwrap();
+    let area = rect_of(h, &id);
     assert!(rect_shapes(h).iter().any(|(r, fill, _)| *fill == tint && r.expand(0.1).contains_rect(area)), "{said}: no tint at {area:?}");
     Some(said)
 }

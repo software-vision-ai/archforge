@@ -1288,6 +1288,7 @@ impl NotationUi for UmlUi {
             c if c == archforge_uml::ACTOR => Some(crate::uml_actors::detail(store, o)),
             c if c == archforge_uml::COMPONENT => Some(crate::uml_components::detail(store, o)),
             c if c == archforge_uml::USE_CASE => Some(crate::uml_use_cases::detail(store, o)),
+            c if c == archforge_uml::INCLUDE => crate::uml_inclusion::detail(store, o),
             _ => crate::uml_participation::detail(store, o),
         }
     }
@@ -1359,7 +1360,7 @@ impl NotationUi for UmlUi {
             Some(c) if c == archforge_uml::PROFILE => return crate::uml_profiles::profile_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::STEREOTYPE => return crate::uml_profiles::stereotype_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::TEMPLATE_BINDING => return crate::uml_bindings::body(cx, ui, p, r, y, subject),
-            Some(c) if archforge_uml::is_relationship(c) => {
+            Some(c) if archforge_uml::is_relationship(c) || c == archforge_uml::INCLUDE => {
                 return relationship_body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
@@ -1589,8 +1590,8 @@ impl NotationUi for UmlUi {
     fn dialog(&self, cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         crate::uml_convert::draw(cx, ui, p);
         crate::uml_new_element::draw(cx, ui, p);
-        crate::uml_choose::draw(cx, ui, p);
         crate::uml_move_use_case::draw(cx, ui, p);
+        crate::uml_choose::draw(cx, ui, p);
         crate::uml_include_cycle::draw(cx, ui, p);
     }
 }
@@ -1648,9 +1649,9 @@ const CREATED: &[archforge_mof::ClassId] = &[
 ];
 
 fn relationship_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
-    let of = cx.session.as_ref().zip(subject.obj).and_then(|(s, o)| archforge_uml::participations::of(s.doc(), o));
-    match of {
-        Some(_) => crate::uml_participation::body(cx, ui, p, r, y, subject),
+    let kind = cx.session.as_ref().zip(subject.obj).and_then(|(s, o)| crate::uml_roles::kind_of(s.doc(), o));
+    match kind {
+        Some(kind) => crate::uml_roles::body(cx, ui, p, r, y, subject, kind),
         None => crate::uml_relate::body(cx, ui, p, r, y, subject),
     }
 }

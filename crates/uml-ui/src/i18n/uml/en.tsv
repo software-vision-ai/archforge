@@ -496,6 +496,7 @@ str		operation	operation
 str		constraint	constraint
 str		element	element
 str		itself	itself
+str	use case	itself	itself
 str		inside it	inside it
 str		owns none	owns none
 str		{kind} {name} already holds that name	{kind} {name} already holds that name
@@ -723,6 +724,19 @@ str		Drop the line on an actor	Drop the line on an actor
 str		Draw an include from a use case to the use case it includes	Draw an include from a use case to the use case it includes
 str		Drop the line on the use case to include	Drop the line on the use case to include
 str		Let go to include this use case	Let go to include this use case
+str		Include a use case	Include a use case
+str		From {name}	From {name}
+str		Find a use case	Find a use case
+str		Choose the included goal	Choose the included goal
+str		Choose a goal	Choose a goal
+str	key	Enter	Enter
+str	key	Esc	Esc
+str	button	Include	Include
+str		No use case matches. Type another name or owner.	No use case matches. Type another name or owner.
+str		This diagram shows no other use case. Cancel, and place the one to include on the diagram first.	This diagram shows no other use case. Cancel, and place the one to include on the diagram first.
+str		The chosen use case is no longer on this diagram.	The chosen use case is no longer on this diagram.
+str		The including use case is no longer on this diagram, so nothing was included.	The including use case is no longer on this diagram, so nothing was included.
+str		The diagram was removed, so nothing was included.	The diagram was removed, so nothing was included.
 str		Let go to move this end here	Let go to move this end here
 str		Drop this end on another use case	Drop this end on another use case
 str		Drop this end on another actor	Drop this end on another actor
@@ -845,7 +859,7 @@ str		Package access	Package access
 str		Package import «import»: from the importing package to the imported one, its members passed on	Package import «import»: from the importing package to the imported one, its members passed on
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Package access «access»: from the importing package to the imported one, its members kept to it
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Package merge «merge»: from the receiving package to the merged one, its contents merged into it
-str		Include «include»: from the including use case to the included one	Include «include»: from the including use case to the included one
+str		Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include	Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
@@ -873,6 +887,7 @@ str		Relationship kinds	Relationship kinds
 str		Shared	Shared
 str		Drag a line end onto another class.	Drag a line end onto another class.
 str		Drag a line end onto another actor or use case.	Drag a line end onto another actor or use case.
+str		Drag a line end onto another use case.	Drag a line end onto another use case.
 str		Drag a line end onto another class or package.	Drag a line end onto another class or package.
 str		Drag the class end onto another class, the interface end onto another interface.	Drag the class end onto another class, the interface end onto another interface.
 str		End at {class}	End at {class}
@@ -1005,6 +1020,7 @@ str		Interface realization	Interface realization
 str		Generalization · model	Generalization · model
 str		Include	Include
 str		Include · model	Include · model
+str	relationship row	Include	Include
 str		Included by	Included by
 str		Implementing class	Implementing class
 str		Interface realization · model	Interface realization · model
@@ -1144,9 +1160,19 @@ str		It is a composition: {whole} is the whole, {part} its part.	It is a composi
 str		Remove direction	Remove direction
 str		Remove aggregation	Remove aggregation
 str		Remove composition	Remove composition
-str		Associations · {n}	Associations · {n}
+str		Including use case	Including use case
+str		Included use case	Included use case
+str		{including} uses the behaviour of {included}.	{including} uses the behaviour of {included}.
+str		After Apply, {including} uses the behaviour of {included}.	After Apply, {including} uses the behaviour of {included}.
+str		includes it already	includes it already
+str		included already	included already
+str		would create a cycle	would create a cycle
+str		Pick another use case first	Pick another use case first
+str		The including use case you picked was removed in the meantime.	The including use case you picked was removed in the meantime.
+str		The included use case you picked was removed in the meantime.	The included use case you picked was removed in the meantime.
+str		Relationships · {n}	Relationships · {n}
 str		This actor takes part in no use case yet.	This actor takes part in no use case yet.
-str		No actor takes part in this use case yet.	No actor takes part in this use case yet.
+str		No actor takes part in this use case yet, and no include joins it to another one.	No actor takes part in this use case yet, and no include joins it to another one.
 str		profile not applied	profile not applied
 str		Move	Move
 str		Move {name}	Move {name}
