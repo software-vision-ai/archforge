@@ -1,5 +1,5 @@
 use super::actor_figures::{Window, held, node_id, note, notice, open, place, redo, revision, selected, undo_label, with_japanese_and_chinese};
-use super::actors::agent;
+use super::actors::{agent, row};
 use super::include_lines::{drawn_include, included, includes, reserving, with_lines};
 use super::line_ends::{off, shown};
 use super::move_use_case::{has_keyboard, words};
@@ -733,4 +733,84 @@ fn a_drag_over_a_thousand_goals_in_a_row_is_as_fast_as_over_a_thousand_apart() {
             times[59]
         );
     }
+}
+
+fn in_hand(h: &mut Window, tool: Tool, kind: Relate) {
+    uml_of_mut(h.state_mut()).use_case_relation = kind;
+    h.state_mut().canvas.tool = tool;
+    h.run_steps(2);
+}
+
+const TOOLS: [(Tool, Relate); 8] = [
+    (Tool::Select, Relate::Include),
+    (Tool::Pan, Relate::Include),
+    (Tool::Note, Relate::Include),
+    (Tool::Link, Relate::Include),
+    (Tool::Place("actor"), Relate::Include),
+    (Tool::Place("use-case"), Relate::Include),
+    (Tool::Connect("relationship"), Relate::Association),
+    (Tool::Connect("relationship"), Relate::Include),
+];
+
+#[test]
+fn enter_on_the_canvas_of_a_use_case_diagram_does_nothing_with_any_tool_and_selection() {
+    in_both_appearances(|theme| {
+        let mut l = reserving(theme, SIZE);
+        let (include, edge) = included(&mut l, "Reserve a book", "Check availability");
+        let Lending { mut h, made, nodes, d } = l;
+        let takes_part = run(&mut h, "uml.association.add", json!({ "from": made["Member"], "to": made["Renew a loan"] }));
+        let joined = json!({ "diagram": d, "element": takes_part, "source": nodes["Member"], "target": nodes["Renew a loan"] });
+        agent(&mut h, "diagram.connect", joined);
+        let desk = place(&mut h, &d, &made["Desk"], 800, 40);
+        let asks = note(&mut h, &d, (800, 600));
+        let (goal, other, actor) = (&made["Reserve a book"], &made["Find a copy"], &made["Member"]);
+        let several = [goal.as_str(), actor, &include, &asks];
+        let selections: [&[&str]; 11] =
+            [&[], &[goal], &[other], &[goal, other], &[actor], &[&include], &[&edge], &[&takes_part], &[&made["Desk"]], &[&asks], &several];
+        assert!(has_id(&h, &node_id(&desk)), "{theme:?}");
+        for (tool, kind) in TOOLS {
+            for chosen in selections {
+                let side = rect_of(&h, "workspace.canvas").right_bottom() - vec2(20.0, 260.0);
+                in_hand(&mut h, Tool::Select, kind);
+                click(&mut h, side);
+                select(&mut h, chosen);
+                in_hand(&mut h, tool, kind);
+                let all = |h: &Window| (revision(h), selected(h), h.state().canvas.tool, notice(h), ids(h), painted(h));
+                let before = all(&h);
+                assert!(before.1.len() == chosen.len() && before.2 == tool, "{theme:?} {tool:?} {chosen:?}: {before:?}");
+                for held in [Modifiers::NONE, Modifiers::SHIFT] {
+                    key(&mut h, Key::Enter, held);
+                    h.run_steps(2);
+                    assert_eq!(all(&h), before, "{theme:?} {tool:?} {kind:?} {chosen:?} {held:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn a_tools_button_and_a_row_of_models_take_enter_themselves_with_any_tool_in_hand() {
+    in_both_appearances(|theme| {
+        let Lending { mut h, made, .. } = reserving(theme, SIZE);
+        let before = revision(&h);
+        for ((tool, kind), goal) in TOOLS.into_iter().zip(["Reserve a book", "Renew a loan"].into_iter().cycle()) {
+            let goal = &made[goal];
+            in_hand(&mut h, tool, kind);
+            press(&mut h, &row(goal));
+            assert_eq!((selected(&h), h.state().canvas.tool), (vec![goal.clone()], tool), "{theme:?}");
+            tap(&mut h, Key::Enter);
+            assert!(has_id(&h, "workspace.explorer.rename"), "{theme:?} {tool:?}: the row opens its name");
+            tap(&mut h, Key::Escape);
+        }
+        in_hand(&mut h, Tool::Select, Relate::Include);
+        h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.tools.relationship")));
+        h.run_steps(2);
+        tap(&mut h, Key::Enter);
+        let taken = (Tool::Connect("relationship"), true);
+        assert_eq!((h.state().canvas.tool, has_keyboard(&h, "workspace.tools.relationship")), taken, "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert_eq!((h.state().canvas.tool, revision(&h)), (taken.0, before), "{theme:?}");
+        tap(&mut h, Key::Escape);
+        assert_eq!((h.state().canvas.tool, keyboard(&h)), (Tool::Select, None), "{theme:?}");
+    });
 }
