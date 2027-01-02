@@ -1,3 +1,4 @@
+use archforge_diagram::{Depth, DiagramView};
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::inclusions::{self, Choice, InclusionRule, Kept};
 use archforge_uml::participations;
@@ -90,7 +91,8 @@ pub(crate) fn start_problem(cx: &CtxRef, store: &Store, element: Option<Obj>) ->
 
 pub(crate) fn pressed(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     let at = press.at.filter(|_| press.clicked && cx.canvas.tool == Tool::Connect(TOOL))?;
-    let node = (press.node_at)(at).and_then(|n| press.store.uuid(n).ok());
+    let figure = |n: &Obj| press.notations.node_depth(press.store, *n) != Depth::Ground;
+    let node = (press.node_at)(at).filter(figure).and_then(|n| press.store.uuid(n).ok());
     let element = node.and_then(|n| shown_at(press.store, n));
     let why = start_problem(cx, press.store, element)?;
     let pressed = element.and_then(|o| press.store.uuid(o).ok()).or(node);
