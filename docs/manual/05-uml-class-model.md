@@ -2713,8 +2713,9 @@ order. No relationship was created, and **Close**, Enter or Escape takes you bac
 <!-- picture: workspace-include-cycle light | The dialog This would create an include cycle over the diagram: Check availability → Reserve a book, the sentence that Reserve a book already includes Check availability, No relationship was created, and Close -->
 
 To move an end, select the line with the **Select** tool and drag the end's handle onto another use case. The include
-keeps its description, its look and its bends. Where the move would close a circle, the same dialog says that the
-relationship was not changed. Where the one includes the other already, the canvas says so and the line stays.
+keeps its description and its look, and its line loses its bends. Where the move would close a circle, the same dialog
+says that the relationship was not changed. Where the one includes the other already, the canvas says so and the line
+stays.
 
 Otherwise the line works as the one of an association above does. A use case that you drag in from **Models** brings its
 includes of the use cases on the diagram, and theirs of it. Two lines between the same two figures, such as an
