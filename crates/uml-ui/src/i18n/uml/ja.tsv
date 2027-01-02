@@ -623,16 +623,26 @@ str		Choose a package	パッケージを選択
 str		{name} was removed. Choose another package.	{name} は削除されました。別のパッケージを選んでください。
 str		The diagram was removed, so no actor was made.	図が削除されたため、アクターは作成されませんでした。
 str		Add use case	ユースケースを追加
+str		Add component	コンポーネントを追加
 str		New use case	新しいユースケース
 str		Choose an owner	所有者を選択
 str		{name} was removed. Choose another owner.	{name} は削除されました。別の所有者を選んでください。
 str		The diagram was removed, so no use case was made.	図が削除されたため、ユースケースは作成されませんでした。
 str		System boundary	システム境界
+str		System boundary: {choice}	システム境界: {choice}
+str		System boundary choices	システム境界の選択肢
+str		Existing system	既存のシステム
+str		New class	新しいクラス
+str		New component	新しいコンポーネント
 str		Choose a system	システムを選択
 str		Select a class or component from Models.	モデルからクラスまたはコンポーネントを選んでください。
 str		Find a system	システムを検索
 str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	モデルにはまだクラスもコンポーネントもありません。システム境界のメニューで「新しいクラス」または「新しいコンポーネント」を選んでください。
 str		No class or component matches. Type another name or package.	一致するクラスやコンポーネントはありません。別の名前またはパッケージを入力してください。
+str		Create a system and place its boundary.	システムを作成し、その境界を配置します。
+str		Choose Existing system to place it.	配置するには「既存のシステム」を選んでください。
+str		The diagram was removed, so no class was made.	図が削除されたため、クラスは作成されませんでした。
+str		The diagram was removed, so no component was made.	図が削除されたため、コンポーネントは作成されませんでした。
 str		The diagram was removed, so no system was placed.	図が削除されたため、システムは配置されませんでした。
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
@@ -1394,6 +1404,9 @@ str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
 str	access	model.use-case	U
+str	access	model.system-boundary.existing	E
+str	access	model.system-boundary.new-class	C
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

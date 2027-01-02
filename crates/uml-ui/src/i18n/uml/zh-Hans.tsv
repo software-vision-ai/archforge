@@ -623,16 +623,26 @@ str		Choose a package	选择一个包
 str		{name} was removed. Choose another package.	{name} 已被移除。请选择另一个包。
 str		The diagram was removed, so no actor was made.	该图已被移除，因此未创建参与者。
 str		Add use case	添加用例
+str		Add component	添加组件
 str		New use case	新建用例
 str		Choose an owner	选择一个所有者
 str		{name} was removed. Choose another owner.	{name} 已被移除。请选择另一个所有者。
 str		The diagram was removed, so no use case was made.	该图已被移除，因此未创建用例。
 str		System boundary	系统边界
+str		System boundary: {choice}	系统边界：{choice}
+str		System boundary choices	系统边界选项
+str		Existing system	现有系统
+str		New class	新建类
+str		New component	新建组件
 str		Choose a system	选择一个系统
 str		Select a class or component from Models.	从“模型”中选择一个类或组件。
 str		Find a system	查找系统
 str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	模型中还没有类或组件。请在“系统边界”的菜单中选择“新建类”或“新建组件”。
 str		No class or component matches. Type another name or package.	没有匹配的类或组件。请输入其他名称或包。
+str		Create a system and place its boundary.	创建一个系统并放置其边界。
+str		Choose Existing system to place it.	要放置它，请选择“现有系统”。
+str		The diagram was removed, so no class was made.	该图已被移除，因此未创建类。
+str		The diagram was removed, so no component was made.	该图已被移除，因此未创建组件。
 str		The diagram was removed, so no system was placed.	该图已被移除，因此未放置系统。
 str		Parent package	上级包
 str		Default diagram of {package}: {diagram}	{package}的默认图：{diagram}
@@ -1394,6 +1404,9 @@ str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
 str	access	model.use-case	U
+str	access	model.system-boundary.existing	E
+str	access	model.system-boundary.new-class	C
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

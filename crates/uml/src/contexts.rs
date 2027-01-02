@@ -95,9 +95,12 @@ pub fn all(store: &Store) -> Vec<Obj> {
     out
 }
 
+pub fn is_system(store: &Store, diagram: Obj, o: Obj) -> bool {
+    crate::figures::is_boundary(store, o, diagram) && UmlNotation.may_show(store, diagram, o)
+}
+
 pub fn systems(store: &Store, diagram: Obj) -> Vec<Obj> {
-    let boundary = |o: &Obj| crate::figures::is_boundary(store, *o, diagram) && UmlNotation.may_show(store, diagram, *o);
-    all(store).into_iter().filter(boundary).collect()
+    all(store).into_iter().filter(|o| is_system(store, diagram, *o)).collect()
 }
 
 pub fn nearest(store: &Store, o: Obj) -> Option<Obj> {

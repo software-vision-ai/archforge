@@ -14,17 +14,20 @@ use egui::text_edit::TextEditState;
 use egui::{Event, ImeEvent, Key, Modifiers, Rect, Sense, pos2, vec2};
 use serde_json::json;
 
+use crate::uml_classifier::Classifier;
 use crate::uml_panel::{OwnerList, OwnerRow, owner_select, package_rows};
 use crate::uml_state::{menus, uml_mut};
 use crate::ux::{self, Palette, types};
-use crate::{uml_actors, uml_use_cases};
+use crate::{uml_actors, uml_components, uml_use_cases};
 
 pub(crate) const ACTOR: &str = "actor";
 pub(crate) const USE_CASE: &str = "use-case";
+pub(crate) const CLASS: &str = "class";
+pub(crate) const COMPONENT: &str = "component";
 
 #[derive(Debug)]
 struct Kind {
-    tool: &'static str,
+    makes: &'static str,
     class: ClassId,
     size: (f64, f64),
     add: &'static str,
@@ -39,6 +42,7 @@ struct Kind {
     choose: fn() -> String,
     gone: fn() -> String,
     no_diagram: fn() -> String,
+    place_taken: fn(&Store, Obj, Obj) -> Option<String>,
 }
 
 #[derive(Debug)]
@@ -54,9 +58,9 @@ struct Ids {
     held: &'static str,
 }
 
-static KINDS: [Kind; 2] = [
+static KINDS: [Kind; 4] = [
     Kind {
-        tool: ACTOR,
+        makes: ACTOR,
         class: archforge_uml::ACTOR,
         size: archforge_uml::ACTOR_SIZE,
         add: "uml.actor.add",
@@ -81,9 +85,10 @@ static KINDS: [Kind; 2] = [
         choose: || tr("Choose a package"),
         gone: || tr("{name} was removed. Choose another package."),
         no_diagram: || tr("The diagram was removed, so no actor was made."),
+        place_taken: |_, _, _| Some(tr("You can drag it in from Models.")),
     },
     Kind {
-        tool: USE_CASE,
+        makes: USE_CASE,
         class: archforge_uml::USE_CASE,
         size: archforge_uml::USE_CASE_SIZE,
         add: "uml.use-case.add",
@@ -108,6 +113,63 @@ static KINDS: [Kind; 2] = [
         choose: || tr("Choose an owner"),
         gone: || tr("{name} was removed. Choose another owner."),
         no_diagram: || tr("The diagram was removed, so no use case was made."),
+        place_taken: |_, _, _| Some(tr("You can drag it in from Models.")),
+    },
+    Kind {
+        makes: CLASS,
+        class: archforge_uml::CLASS,
+        size: archforge_uml::BOUNDARY_SIZE,
+        add: "uml.class.add",
+        held_in: "package",
+        owners: |_, store| package_rows(store),
+        free_name: |store, package| uml_components::free_classifier_name(store, package, Classifier::Class.stem()),
+        ids: Ids {
+            form: "workspace.new-class",
+            veil: "workspace.new-class.veil",
+            name: "workspace.new-class.name",
+            owner: "workspace.new-class.package",
+            create: "workspace.new-class.create",
+            cancel: "workspace.new-class.cancel",
+            name_refused: "workspace.new-class.name.refused",
+            owner_refused: "workspace.new-class.package.refused",
+            held: "workspace.new-class.held",
+        },
+        title: || tr("New class"),
+        line: |_, _| tr("Create a system and place its boundary."),
+        step: || Classifier::Class.add_step(),
+        owner: || tr("Package"),
+        choose: || tr("Choose a package"),
+        gone: || tr("{name} was removed. Choose another package."),
+        no_diagram: || tr("The diagram was removed, so no class was made."),
+        place_taken: place_system,
+    },
+    Kind {
+        makes: COMPONENT,
+        class: archforge_uml::COMPONENT,
+        size: archforge_uml::BOUNDARY_SIZE,
+        add: "uml.component.add",
+        held_in: "package",
+        owners: |_, store| package_rows(store),
+        free_name: uml_components::free_name,
+        ids: Ids {
+            form: "workspace.new-component",
+            veil: "workspace.new-component.veil",
+            name: "workspace.new-component.name",
+            owner: "workspace.new-component.package",
+            create: "workspace.new-component.create",
+            cancel: "workspace.new-component.cancel",
+            name_refused: "workspace.new-component.name.refused",
+            owner_refused: "workspace.new-component.package.refused",
+            held: "workspace.new-component.held",
+        },
+        title: || tr("New component"),
+        line: |_, _| tr("Create a system and place its boundary."),
+        step: || tr("Add component"),
+        owner: || tr("Package"),
+        choose: || tr("Choose a package"),
+        gone: || tr("{name} was removed. Choose another package."),
+        no_diagram: || tr("The diagram was removed, so no component was made."),
+        place_taken: place_system,
     },
 ];
 
@@ -230,6 +292,10 @@ impl NewElement {
     }
 }
 
+fn place_system(store: &Store, diagram: Obj, holder: Obj) -> Option<String> {
+    archforge_uml::contexts::is_system(store, diagram, holder).then(|| tr("Choose Existing system to place it."))
+}
+
 fn nearest_package(store: &Store, diagram: Obj) -> Option<Obj> {
     let packages = all_packages(store);
     let mut at = archforge_shell_api::editing::owner_of(store, diagram);
@@ -239,9 +305,9 @@ fn nearest_package(store: &Store, diagram: Obj) -> Option<Obj> {
     at.or_else(|| root_package(store))
 }
 
-pub(crate) fn open(cx: &mut Ctx, tool: &str, d: Obj, at: (f64, f64)) {
+pub(crate) fn open(cx: &mut Ctx, makes: &str, d: Obj, at: (f64, f64)) {
     cx.canvas.notice = None;
-    let Some(kind) = KINDS.iter().find(|kind| kind.tool == tool) else { return };
+    let Some(kind) = KINDS.iter().find(|kind| kind.makes == makes) else { return };
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
     let Some(package) = nearest_package(store, d) else {
@@ -364,13 +430,16 @@ fn said_why(cx: &Ctx, form: &NewElement) -> Option<(&'static str, String)> {
     if let Owner::Gone { called } = &form.owner {
         return Some((ids.owner_refused, fmt(&gone(), &[("name", called)])));
     }
-    let refused = form.refused(cx.session.as_ref()?.doc())?;
+    let store = cx.session.as_ref()?.doc();
+    let refused = form.refused(store)?;
     let why = refusal(cx.notation_uis, &refused.why);
-    Some(match (refused.of_name(), refused.name_taken()) {
-        (true, true) => (ids.name_refused, format!("{why} {}", tr("You can drag it in from Models."))),
-        (true, false) => (ids.name_refused, why),
-        (false, _) => (ids.owner_refused, why),
-    })
+    if !refused.of_name() {
+        return Some((ids.owner_refused, why));
+    }
+    let taken = store.by_uuid(refused.owner).filter(|_| refused.name_taken());
+    let holder = taken.and_then(|owner| form.kind.who_has(store, owner, &refused.name));
+    let way_out = holder.zip(store.by_uuid(form.diagram)).and_then(|(holder, d)| (form.kind.place_taken)(store, d, holder));
+    Some((ids.name_refused, [Some(why), way_out].into_iter().flatten().collect::<Vec<_>>().join(" ")))
 }
 
 fn put_in(events: &[Event]) -> bool {

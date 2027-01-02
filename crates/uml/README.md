@@ -121,12 +121,13 @@ sets; a member is never reconnected (`uml.relationship.reconnect` refuses it, na
 `element.remove`, which keeps its generalizations, and a set left with no member by a removal, or by `uml.generalization-set.set`,
 goes in the same step; where a diagram shows its label, once moved, a node of the kind `uml.generalization-set.label` nested in
 the general classifier's node; the set line itself is the canvas's, worked out from the model), `contexts::{KINDS, kinds_said, takes,
-is_context, problem, all, nearest, is_use_case_diagram}` (AR-992: what a UML use case diagram may be of, in one place that
+is_context, problem, all, systems, is_system, nearest, is_use_case_diagram}` (AR-992: what a UML use case diagram may be of, in one place that
 `diagram.add` and New diagram's Context both read: a package, a model, a class, an association class, an interface, a
 component, a use case, an activity, an interaction or a state machine by its exact metaclass (`KINDS`, and `kinds_said` in
 words, which the agents' instructions and the manual say too), wherever the model
 holds it, but neither the hidden UML library's elements nor what a template parameter owns; `problem` why another element is
-none, in words, `all` each in the order of the Models tree, `nearest` the one an element is in, itself first, and
+none, in words, `all` each in the order of the Models tree, `systems` those of them that a use case diagram may show as a
+system boundary and `is_system` whether an element is one (AR-974), `nearest` the one an element is in, itself first, and
 `is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go),
 `order::in_models` (AR-973: what an element holds itself in the order Models shows it, the one place that says that order, which
 the Models tree and `contexts::all` both read: packages, profiles, actors, use cases, classifiers and components each with the generalization

@@ -485,7 +485,8 @@ fn a_message_that_an_edit_is_open_leaves_a_diagram_whose_field_is_clear_where_it
             ]
         });
         let mut clear = 0;
-        for (over, at) in beside.chain([("the middle", canvas.center())]).collect::<Vec<_>>() {
+        let open = [("the middle", canvas.center()), ("the first corner", canvas.min + half)];
+        for (over, at) in beside.chain(open).collect::<Vec<_>>() {
             puts(&mut h, field, at);
             let before = row_of(&h, field);
             if !covers(&h, before).is_empty() {

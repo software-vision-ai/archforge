@@ -508,16 +508,27 @@ fn tools_rows_and_notes_are_put_down_inside_a_boundary() {
         let (Systems { mut h, made, desk, lend, lending, .. }, [frame, _]) = boundaries(theme);
         agent(&mut h, "diagram.style", json!({ "ids": [frame], "fill": "#EBF0FE" }));
         let member = added(&mut h, &made["Services"], "Member");
-        for (tool, command, key) in [("actor", "uml.actor.list", "actors"), ("use-case", "uml.use-case.list", "use_cases")] {
-            let before = (read(&mut h, &lending).len(), agent(&mut h, command, json!({}))[key].as_array().unwrap().len());
-            press(&mut h, &format!("workspace.tools.{tool}"));
+        for (makes, command, key) in [
+            ("actor", "uml.actor.list", "actors"),
+            ("use-case", "uml.use-case.list", "use_cases"),
+            ("class", "uml.class.list", "classes"),
+            ("component", "uml.component.list", "components"),
+        ] {
+            let of = if makes == "class" { json!({ "package": made["Services"] }) } else { json!({}) };
+            let before = (read(&mut h, &lending).len(), agent(&mut h, command, of.clone())[key].as_array().unwrap().len());
+            if matches!(makes, "class" | "component") {
+                press(&mut h, "workspace.tools.system-boundary-kinds");
+                press(&mut h, &format!("workspace.system-boundary.new-{makes}"));
+            } else {
+                press(&mut h, &format!("workspace.tools.{makes}"));
+            }
             let at = on(&h, &frame, vec2(300.0, 200.0));
             click(&mut h, at);
-            assert!(has_id(&h, &format!("workspace.new-{tool}.name")), "{theme:?}: {tool}: {:?}", ids_of(&h));
+            assert!(has_id(&h, &format!("workspace.new-{makes}.name")), "{theme:?}: {makes}: {:?}", ids_of(&h));
             retype(&mut h, "Made inside");
-            press(&mut h, &format!("workspace.new-{tool}.create"));
-            let after = (read(&mut h, &lending).len(), agent(&mut h, command, json!({}))[key].as_array().unwrap().len());
-            assert_eq!(after, (before.0 + 1, before.1 + 1), "{theme:?}: {tool}");
+            press(&mut h, &format!("workspace.new-{makes}.create"));
+            let after = (read(&mut h, &lending).len(), agent(&mut h, command, of)[key].as_array().unwrap().len());
+            assert_eq!(after, (before.0 + 1, before.1 + 1), "{theme:?}: {makes}");
             undo(&mut h);
         }
         for element in [&lend, &member] {

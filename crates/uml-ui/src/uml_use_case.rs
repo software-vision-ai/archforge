@@ -13,9 +13,9 @@ use crate::uml_classifier::Classifier;
 use crate::uml_figures::{self, Figure};
 use crate::uml_new_element::{self, ACTOR, USE_CASE};
 use crate::uml_relate::{self, On, relation_row};
-use crate::uml_system;
+use crate::uml_system::{self, system_row};
 use crate::uml_ui::{RELATIONSHIP_TOOL, UmlKind, UmlUi, home_name, new_package};
-use crate::ux::{Colour, Icon, Palette, icons};
+use crate::ux::{self, Colour, Icon, Palette, icons};
 
 pub struct UmlUseCaseKind;
 
@@ -51,7 +51,7 @@ impl DiagramKind for UmlUseCaseKind {
                 icon: &icons::SYSTEM_BOUNDARY,
                 hint: "System boundary",
                 use_: ToolUse::Place,
-                chevron: None,
+                chevron: Some((uml_system::KINDS, "System boundary choices")),
                 also: &[],
                 wide: false,
             },
@@ -60,19 +60,31 @@ impl DiagramKind for UmlUseCaseKind {
     }
 
     fn tool_face(&self, cx: &CtxRef, paint: &Painter, p: &Palette, key: &str, b: Rect, ink: Colour, active: bool) -> bool {
-        let relates = key == uml_relate::TOOL;
-        if relates {
-            uml_relate::tool_face(On::UseCases, cx, paint, p, b, ink, active);
+        match key {
+            uml_system::TOOL => ux::icon_in(paint, b, uml_system::chosen(cx.notation_states).icon(), ink),
+            uml_relate::TOOL => uml_relate::tool_face(On::UseCases, cx, paint, p, b, ink, active),
+            _ => return false,
         }
-        relates
+        true
     }
 
     fn tool_hint(&self, cx: &CtxRef, key: &str) -> Option<String> {
-        (key == uml_relate::TOOL).then(|| uml_relate::tool_hint(On::UseCases, cx)).flatten()
+        match key {
+            uml_system::TOOL => Some(uml_system::tool_hint(cx)),
+            uml_relate::TOOL => uml_relate::tool_hint(On::UseCases, cx),
+            _ => None,
+        }
     }
 
-    fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, _: &str) {
-        uml_relate::popover(On::UseCases, cx, ui, p, r, chevron, &[]);
+    fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, key: &str) {
+        match key {
+            uml_system::KINDS => uml_system::popover(cx, ui, p, r, chevron),
+            _ => uml_relate::popover(On::UseCases, cx, ui, p, r, chevron, &[]),
+        }
+    }
+
+    fn popover_takes_keys(&self, key: &str) -> bool {
+        key == uml_system::KINDS
     }
 
     fn menu_rows(&self) -> &'static [&'static [ModelRow]] {
@@ -80,6 +92,11 @@ impl DiagramKind for UmlUseCaseKind {
             &[
                 ModelRow { key: "model.actor", word: || tr("Actor"), tool: Tool::Place(ACTOR), choice: None },
                 ModelRow { key: "model.use-case", word: || tr("Use case"), tool: Tool::Place(USE_CASE), choice: None },
+            ],
+            &[
+                system_row!("model.system-boundary.existing", Existing),
+                system_row!("model.system-boundary.new-class", NewClass),
+                system_row!("model.system-boundary.new-component", NewComponent),
             ],
             &[relation_row!(UseCases, "model.relate.association", Association)],
         ]

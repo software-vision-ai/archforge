@@ -623,16 +623,26 @@ str		Choose a package	Choisir un paquetage
 str		{name} was removed. Choose another package.	{name} a été supprimé. Choisissez un autre paquetage.
 str		The diagram was removed, so no actor was made.	Le diagramme a été supprimé, donc aucun acteur n’a été créé.
 str		Add use case	Ajouter un cas d’utilisation
+str		Add component	Ajouter un composant
 str		New use case	Nouveau cas d’utilisation
 str		Choose an owner	Choisir un propriétaire
 str		{name} was removed. Choose another owner.	{name} a été supprimé. Choisissez un autre propriétaire.
 str		The diagram was removed, so no use case was made.	Le diagramme a été supprimé, donc aucun cas d’utilisation n’a été créé.
 str		System boundary	Limite du système
+str		System boundary: {choice}	Limite du système : {choice}
+str		System boundary choices	Choix de limite du système
+str		Existing system	Système existant
+str		New class	Nouvelle classe
+str		New component	Nouveau composant
 str		Choose a system	Choisir un système
 str		Select a class or component from Models.	Choisissez une classe ou un composant de Modèles.
 str		Find a system	Rechercher un système
 str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	Le modèle n’a encore ni classe ni composant. Choisissez Nouvelle classe ou Nouveau composant dans le menu de Limite du système.
 str		No class or component matches. Type another name or package.	Aucune classe ni aucun composant ne correspond. Saisissez un autre nom ou un autre paquetage.
+str		Create a system and place its boundary.	Créez un système et placez sa limite.
+str		Choose Existing system to place it.	Choisissez Système existant pour placer cet élément.
+str		The diagram was removed, so no class was made.	Le diagramme a été supprimé, donc aucune classe n’a été créée.
+str		The diagram was removed, so no component was made.	Le diagramme a été supprimé, donc aucun composant n’a été créé.
 str		The diagram was removed, so no system was placed.	Le diagramme a été supprimé, donc aucun système n’a été placé.
 str		Parent package	Paquetage parent
 str		Default diagram of {package}: {diagram}	Diagramme par défaut de {package} : {diagram}
@@ -1392,8 +1402,11 @@ str	access	model.primitive-type	T
 str	access	model.package	Q
 str	access	model.object	J
 str	access	model.object-link	W
-str	access	model.actor	A
+str	access	model.actor	T
 str	access	model.use-case	C
+str	access	model.system-boundary.existing	S
+str	access	model.system-boundary.new-class	V
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	A
 str	access	model.relate.directed	O
 str	access	model.relate.aggregation	I

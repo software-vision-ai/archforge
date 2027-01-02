@@ -2482,7 +2482,8 @@ A *component* is a system, or a part of one, that offers use cases: *Kiosk* offe
 - **Owner.** A package owns each component, and nothing else does. What it owns in turn are use cases: no class,
   no package and no other component goes into it.
 - **Make one.** Right-click a package in **Models** (or select it and press ⇧F10) and choose **New ▸ Component**,
-  or use **+** in **Models** with something of the package selected. Its name is ready to type.
+  or use **+** in **Models** with something of the package selected. Its name is ready to type. **New component** of
+  the System boundary tool makes one on a use case diagram.
 - **Name.** A component shares its package's names with the classes there: no class, interface, enumeration, data
   type, primitive type, association class or other component of the package has its name, whatever the capitals.
   An actor, a use case or a package may.
@@ -2681,9 +2682,38 @@ model, and its lines from every diagram; undo brings them back. An actor or a us
 ### System boundaries on a use case diagram
 
 A *system boundary* is a rectangle that shows a system on a use case diagram, with the use cases it offers drawn
-inside it. In Archforge the system is a class or a component of the model. To show one, drag its row from
-**Models** onto a UML use case diagram. The rectangle stands around the point where you let go, with «class» or
-«component» at its upper left and the name of the system under it.
+inside it. In Archforge the system is a class or a component of the model. The **System boundary** tool in the toolbar
+places one. The chevron beside it opens its three choices, which the **Model** menu lists too:
+
+- **Existing system** shows a class or a component that the model has already.
+- **New class** makes a class and shows it.
+- **New component** makes a component and shows it.
+
+Pick one and click where the boundary goes. The rectangle stands around that point, selected, with «class» or
+«component» at its upper left and the name of the system under it. The tool keeps your choice, and its icon says which
+one it is: a click on the tool takes the same choice again.
+
+<!-- picture: workspace-system-kinds light | The System boundary tool's menu over a use case diagram: Existing system, chosen, New class and New component, each with its icon -->
+
+**Existing system** opens **Choose a system** when you click the canvas. The list shows every class and component that
+may stand on this diagram, each by its whole path and its kind. Where a path is too long for its row, the parts that
+tell two rows apart stay in sight, and the pointer on the row shows it whole. Type part of a name, of a package or of
+the kind to shorten the list. Click a row, or reach it with the arrow keys, Page Up and Page Down and press Enter, and
+its boundary is placed, as one undo step. When the diagram shows that system already, nothing is added: the boundary
+that is there is selected and brought into view. Escape, or a click beside the dialog, closes it and changes nothing.
+
+<!-- picture: workspace-choose-system dark | Choose a system over a use case diagram: the field Find a system, and under it the classes Desk and Kiosk and the component Member services, each with its icon, its path and its kind -->
+
+**New class** and **New component** ask for a **Name** and a **Package**, as **New actor** does, see
+[Actors on a use case diagram](#actors-on-a-use-case-diagram). **Create** makes the class or the component with its
+boundary as one undo step. A class made here is a class like any other: give it attributes in **Properties**, or show
+its card on a UML structure diagram. The classes, the components and the other classifiers of a package share their
+names. When the one you type is taken there, **Create** makes nothing and says by what. When the one that has it can
+stand on this diagram, choose **Existing system** to place it.
+
+<!-- picture: workspace-new-component-name-taken light | New component after Create with a name that is taken: under Name, There is a class named Kiosk already. Choose Existing system to place it. -->
+
+You can also drag the row of a class or a component from **Models** onto the diagram.
 
 <!-- picture: workspace-system-boundaries light | A use case diagram with the component Member services as a system boundary around two use cases, the actor Member beside it with a line to each of the two, and the class Desk as a second boundary with a light fill -->
 
@@ -2697,7 +2727,7 @@ first. Of two boundaries, the larger one lies behind the smaller one, so a bound
 can be clicked. Two of the same size lie in the order they were placed. Click a boundary's empty inside to select it,
 and a use case or a line inside it to select that one. Drag it by its empty inside or by its name: it moves alone, and
 what stands in it stays where it is, except a figure that an agent nested in it with `parent`, which goes along. The
-**Actor**, **Use case**, **Relationship** and **Note** tools work inside a boundary as beside it, and so does a row
+**Actor**, **Use case**, **System boundary**, **Relationship** and **Note** tools work inside a boundary as beside it, and so does a row
 dragged from **Models**.
 
 A boundary only shows the system. It has no attributes and no operations, and no line starts or ends at it: the line

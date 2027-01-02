@@ -40,6 +40,7 @@ mod uml_stereotypes;
 mod uml_supplier;
 mod uml_system;
 mod uml_templates;
+mod uml_tool_menu;
 mod uml_ui;
 mod uml_use_case;
 mod uml_use_cases;

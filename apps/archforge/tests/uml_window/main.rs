@@ -7,7 +7,7 @@ use archforge_ui_egui::theme::ThemeKind;
 use archforge_ui_egui::{Picked, Services, Shell};
 use archforge_uml_ui::snapshot::{
     uml_bindings, uml_classifier, uml_constraints, uml_inline, uml_nary, uml_nav_route, uml_nesting, uml_package, uml_package_nav, uml_panel,
-    uml_profiles, uml_relate, uml_sets, uml_state, uml_stereotypes, uml_ui,
+    uml_profiles, uml_relate, uml_sets, uml_state, uml_stereotypes, uml_system, uml_ui,
 };
 
 static SCREENS: archforge_shell_api::screens::ScreensRegistry =
@@ -44,6 +44,7 @@ mod names_in_sight;
 mod new_actor;
 mod new_actor_beside_an_agent;
 mod new_diagram;
+mod new_system;
 mod new_use_case;
 mod objects;
 mod panels;
@@ -56,6 +57,7 @@ mod properties_keys;
 mod read_only;
 mod removals;
 mod spoken;
+mod system_tool;
 mod toolbars;
 mod typing_ends;
 mod undo_in_names;

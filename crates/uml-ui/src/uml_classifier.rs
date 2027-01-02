@@ -1,12 +1,12 @@
 use archforge_mof::{ClassId, Obj, Store};
-use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
+use egui::Rect;
 
 use crate::uml_state::{uml, uml_mut};
-use crate::ux::{self, Icon, Palette, icons, types};
+use crate::uml_tool_menu::{self, Row, ToolMenu};
+use crate::ux::{self, Icon, Palette, icons};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::i18n::tr;
 use archforge_shell_api::kinds::KindTool;
-use archforge_shell_api::panels::control_cx;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Classifier {
@@ -174,11 +174,6 @@ pub(crate) fn tool_face(cx: &CtxRef, paint: &egui::Painter, b: Rect, ink: ux::Co
     ux::icon_in(paint, b, uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default().tool_icon(), ink);
 }
 
-const SEPARATOR: f32 = 13.0;
-const HEADING: f32 = 40.0;
-const FOOT: f32 = 12.0;
-const EDGE: f32 = 8.0;
-
 #[derive(Clone, Copy)]
 enum Pick {
     Kind(Classifier),
@@ -186,121 +181,38 @@ enum Pick {
 }
 
 impl Pick {
-    fn key(self) -> &'static str {
+    fn row(self) -> Row {
         match self {
-            Pick::Kind(kind) => kind.key(),
-            Pick::Tool(tool) => tool.key,
-        }
-    }
-
-    fn word(self) -> String {
-        match self {
-            Pick::Kind(kind) => kind.word(),
-            Pick::Tool(tool) => tr(tool.hint),
-        }
-    }
-
-    fn icon(self) -> &'static Icon {
-        match self {
-            Pick::Kind(kind) => kind.icon(),
-            Pick::Tool(tool) => tool.icon,
+            Pick::Kind(kind) => Row { key: kind.key(), word: kind.word(), icon: kind.icon() },
+            Pick::Tool(tool) => Row { key: tool.key, word: tr(tool.hint), icon: tool.icon },
         }
     }
 }
 
 pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
-    let paint = ui.painter().clone();
-    let rows: Vec<Pick> = Classifier::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
-    let (kinds, last) = (Classifier::ALL.len(), rows.len().saturating_sub(1));
-    let room = r.height() - 2.0 * EDGE - HEADING - FOOT - if also.is_empty() { 0.0 } else { SEPARATOR };
-    let step = (room / rows.len() as f32).clamp(24.0, 36.0);
-    let row_top = |i: usize| HEADING + i as f32 * step + if i < kinds { 0.0 } else { SEPARATOR };
-    let size = vec2(224.0, row_top(last) + step + FOOT);
-    let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + EDGE, (r.right() - size.x - EDGE).max(r.left() + EDGE));
-    let y = (anchor.top() - EDGE - size.y).max(r.top() + EDGE);
-    let m = Rect::from_min_size(pos2(x, y), size);
-    ux::shadow(&paint, m, 10.0, p.shadow);
-    paint.rect_filled(m, 10.0, p.surface);
-    paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    ux::text(&paint, m.min + vec2(16.0, 14.0), &tr("Classifier").to_uppercase(), types::EYEBROW, p.text_secondary, Some(size.x - 32.0));
-    if !also.is_empty() {
-        let y = m.top() + row_top(kinds) - SEPARATOR / 2.0 - 1.0;
-        paint.line_segment([pos2(m.left() + 16.0, y), pos2(m.right() - 16.0, y)], Stroke::new(1.0, p.border));
-    }
+    let picks: Vec<Pick> = Classifier::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
     let chosen = uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default();
-    let armed = rows.iter().position(|row| matches!(row, Pick::Tool(tool) if tool.arms() == cx.canvas.tool));
-    let current = armed.or_else(|| rows.iter().position(|row| matches!(row, Pick::Kind(kind) if *kind == chosen))).unwrap_or(0);
-    let (down, up, enter) = ui.input_mut(|i| {
-        (
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-        )
-    });
-    let mut focus = cx.canvas.menu_focus.unwrap_or(current).min(last);
-    if down {
-        focus = (focus + 1).min(last);
-    }
-    if up {
-        focus = focus.saturating_sub(1);
-    }
-    if down || up {
-        cx.canvas.menu_focus = Some(focus);
-    }
-    let mut picked = enter.then(|| rows.get(focus).copied()).flatten();
-    for (i, item) in rows.iter().enumerate() {
-        let row = Rect::from_min_size(m.min + vec2(8.0, row_top(i)), vec2(size.x - 16.0, step - 2.0));
-        let resp = control_cx(cx, ui, &format!("workspace.classifier.{}", item.key()), "menu-item", row, true).accessible_name(item.word());
-        let on = i == current;
-        let keyed = cx.canvas.menu_focus == Some(i);
-        if on {
-            paint.rect_filled(row, 6.0, p.accent_tint);
-        } else if resp.hovered() || keyed {
-            paint.rect_filled(row, 6.0, p.page);
-        }
-        if keyed && on {
-            paint.rect_stroke(row, 6.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
-        }
-        let ink = if on { p.accent } else { p.text_secondary };
-        ux::icon_mid(&paint, row.left_center() + vec2(18.0, 0.0), item.icon(), ink);
-        ux::text_mid(
-            &paint,
-            row.left() + 36.0,
-            row.center().y,
-            &item.word(),
-            types::UI,
-            if on { p.accent } else { p.text },
-            Some(row.width() - 64.0),
-        );
-        if on {
-            ux::icon_mid(&paint, row.right_center() - vec2(16.0, 0.0), &icons::TICK, p.accent);
-        }
-        if resp.clicked() {
-            picked = Some(*item);
-        }
-    }
-    if let Some(item) = picked {
-        cx.canvas.tool = match item {
-            Pick::Kind(kind) => {
-                if let Some(uml) = uml_mut(cx.notation_states) {
-                    uml.classifier = kind;
-                }
-                archforge_shell_api::canvas::Tool::Place(TOOL)
+    let armed = picks.iter().position(|pick| matches!(pick, Pick::Tool(tool) if tool.arms() == cx.canvas.tool));
+    let current = armed.or_else(|| picks.iter().position(|pick| matches!(pick, Pick::Kind(kind) if *kind == chosen))).unwrap_or(0);
+    let menu = ToolMenu {
+        id: "workspace.classifier",
+        heading: Some(tr("Classifier")),
+        width: 224.0,
+        step: 36.0,
+        rows: &picks.iter().map(|pick| pick.row()).collect::<Vec<_>>(),
+        line_above: (!also.is_empty()).then_some(Classifier::ALL.len()),
+        current,
+    };
+    let Some(pick) = uml_tool_menu::draw(cx, ui, p, r, anchor, &menu).and_then(|i| picks.get(i).copied()) else { return };
+    cx.canvas.tool = match pick {
+        Pick::Kind(kind) => {
+            if let Some(uml) = uml_mut(cx.notation_states) {
+                uml.classifier = kind;
             }
-            Pick::Tool(tool) => tool.arms(),
-        };
-        cx.canvas.popover = None;
-        cx.canvas.menu_focus = None;
-        return;
-    }
-    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos) || anchor.contains(pos)));
-    if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        cx.canvas.popover = None;
-        cx.canvas.menu_focus = None;
-    }
-    if outside {
-        cx.canvas.dismissing = true;
-    }
+            archforge_shell_api::canvas::Tool::Place(TOOL)
+        }
+        Pick::Tool(tool) => tool.arms(),
+    };
 }
 
 pub(crate) fn takes_keys(key: &str) -> bool {

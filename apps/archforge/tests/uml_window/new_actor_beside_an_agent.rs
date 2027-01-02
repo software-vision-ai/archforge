@@ -11,13 +11,14 @@ use super::new_diagram::keyboard;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at, doc, library, run, tap, typed};
 use super::*;
-use super::{new_actor, new_use_case};
+use super::{new_actor, new_system, new_use_case};
 use archforge_mof::Uuid;
 use archforge_mof::rows::Rows;
 use archforge_ui_egui::testing::said;
 use archforge_uml::USE_CASE_DIAGRAM;
 use egui::{Event, ImeEvent, Key, Modifiers, vec2};
 use serde_json::{Value as Json, json};
+use uml_system::System;
 
 const LONGEST: usize = 128;
 const PACKAGES: [&str; 5] = ["Services", "Rooms", "Shop", "Archive", "Annex"];
@@ -47,6 +48,7 @@ struct Kind {
     numbered: &'static str,
     names: [&'static str; 6],
     taken: fn(&str) -> String,
+    system: Option<System>,
 }
 
 impl Kind {
@@ -74,6 +76,7 @@ static ACTOR: Kind = Kind {
     numbered: "Actor",
     names: ["Actor 1", "actor 2", "Actor 3", "Member", "Guest", "会員"],
     taken: new_actor::taken,
+    system: None,
 };
 
 static USE_CASE: Kind = Kind {
@@ -91,7 +94,64 @@ static USE_CASE: Kind = Kind {
     numbered: "Use case",
     names: ["Use case 1", "use case 2", "Use case 3", "Return a book", "Renew a card", "貸出"],
     taken: new_use_case::taken,
+    system: None,
 };
+
+static CLASS: Kind = Kind {
+    plain: actors_at_random::CLASS,
+    tool: new_system::TOOL,
+    form: "workspace.new-class",
+    ids: ["workspace.new-class.name", "workspace.new-class.package", "workspace.new-class.create", "workspace.new-class.cancel"],
+    name_refused: "workspace.new-class.name.refused",
+    owner_refused: "workspace.new-class.package.refused",
+    held: "workspace.new-class.held",
+    owner: "Package",
+    choose: "Choose a package",
+    another: "Choose another package.",
+    no_diagram: "The diagram was removed, so no class was made.",
+    numbered: "Class",
+    names: ["Class 1", "class 2", "Class 3", "Kiosk", "Catalogue", "会員"],
+    taken: |name| format!("There is a class named {name} already. Choose Existing system to place it."),
+    system: Some(System::NewClass),
+};
+
+static COMPONENT: Kind = Kind {
+    plain: actors_at_random::COMPONENT,
+    tool: new_system::TOOL,
+    form: "workspace.new-component",
+    ids: ["workspace.new-component.name", "workspace.new-component.package", "workspace.new-component.create", "workspace.new-component.cancel"],
+    name_refused: "workspace.new-component.name.refused",
+    owner_refused: "workspace.new-component.package.refused",
+    held: "workspace.new-component.held",
+    owner: "Package",
+    choose: "Choose a package",
+    another: "Choose another package.",
+    no_diagram: "The diagram was removed, so no component was made.",
+    numbered: "Component",
+    names: ["Component 1", "component 2", "Component 3", "Kiosk", "Desk", "会員"],
+    taken: |name| format!("There is a component named {name} already. Choose Existing system to place it."),
+    system: Some(System::NewComponent),
+};
+
+type Holder = (String, String, fn(&str) -> String);
+
+fn holders(h: &Window) -> Vec<Holder> {
+    let st = doc(h);
+    let why = |class| -> Option<fn(&str) -> String> {
+        Some(match class {
+            archforge_uml::CLASS => CLASS.taken,
+            archforge_uml::COMPONENT => COMPONENT.taken,
+            archforge_uml::INTERFACE => |name| format!("There is an interface named {name} already."),
+            archforge_uml::ASSOCIATION_CLASS => |name| format!("There is an association class named {name} already."),
+            _ => return None,
+        })
+    };
+    let holder = |o| {
+        let (package, _) = st.container(o).unwrap()?;
+        Some((st.uuid(package).unwrap().to_string(), archforge_core::name_of(st, o), why(st.class_of(o).unwrap())?))
+    };
+    st.alive().filter_map(holder).collect()
+}
 
 fn kind_word(class: archforge_mof::ClassId) -> Option<&'static str> {
     Some(match class {
@@ -132,6 +192,7 @@ struct Model {
     plain: Plain,
     packages: Vec<String>,
     owners: Vec<(String, String)>,
+    holders: Vec<Holder>,
     rows: Arc<Rows>,
     objects: usize,
 }
@@ -144,7 +205,12 @@ impl Model {
             listed["packages"].as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap().to_string(), path(p))).collect();
         let packages = listed.iter().map(|(id, _)| id.clone()).collect();
         let owners = if kind.of_goals() { owners(doc(h)) } else { listed };
-        Model { kind, plain: Plain::of(h, kind.plain), packages, owners, rows: rows_now(h), objects: doc(h).alive().count() }
+        let plain = Plain::of(h, kind.plain);
+        let holders = match kind.system {
+            Some(_) => holders(h),
+            None => plain.actors.values().map(|a| (a.package.clone(), a.name.clone(), kind.taken)).collect(),
+        };
+        Model { kind, plain, packages, owners, holders, rows: rows_now(h), objects: doc(h).alive().count() }
     }
 
     fn said(&self, owner: &str) -> Option<&String> {
@@ -152,7 +218,12 @@ impl Model {
     }
 
     fn free_name(&self, owner: &str) -> String {
-        (1..).map(|n| format!("{} {n}", self.kind.numbered)).find(|name| !self.plain.taken(owner, name, "")).unwrap()
+        (1..).map(|n| format!("{} {n}", self.kind.numbered)).find(|name| self.taken(owner, name).is_none()).unwrap()
+    }
+
+    fn taken(&self, owner: &str, name: &str) -> Option<String> {
+        let has_it = |(package, called, _): &&Holder| package == owner && called.to_lowercase() == name.to_lowercase();
+        self.holders.iter().find(has_it).map(|(_, called, why)| why(called))
     }
 
     fn why_not(&self, owner: &str, name: &str) -> Option<(&'static str, String)> {
@@ -162,8 +233,7 @@ impl Model {
         if name.trim() != name {
             return Some(("refused, spaces around it", "It can't start or end with a space.".into()));
         }
-        let has_it = |a: &&Actor| a.package == owner && a.name.to_lowercase() == name.to_lowercase();
-        self.plain.actors.values().find(has_it).map(|a| ("refused, taken", (self.kind.taken)(&a.name)))
+        self.taken(owner, name).map(|why| ("refused, taken", why))
     }
 
     fn narrowed(&self, by: &str) -> Vec<&(String, String)> {
@@ -255,6 +325,9 @@ impl Walk {
             let class = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Annex" }));
             run(&mut h, "uml.nested.add", json!({ "owner": class, "name": "Rooms" }));
         }
+        if let Some(system) = k.system {
+            uml_of_mut(h.state_mut()).system = system;
+        }
         let host = Arc::new(SavingHost::default());
         h.state_mut().services.projects = Some(host.clone());
         h.run();
@@ -333,7 +406,7 @@ impl Walk {
                         what.push("the owner has another path");
                     }
                     said.clone_from(now);
-                    let taken = self.now.plain.taken(id, form.name.text(), "");
+                    let taken = self.now.taken(id, form.name.text()).is_some();
                     match &mut form.name {
                         Name::Suggested { name, .. } if taken => {
                             what.push("the suggestion is taken meanwhile");
@@ -387,8 +460,8 @@ impl Walk {
         let clicked = [from.x, from.y].map(f64::from);
         self.does(format!("person: clicks with the tool at {from:?} of {}", self.called(&diagram)));
         click(&mut self.h, spot);
-        let goals = self.k.of_goals();
-        let covers = |figure: &Figure| if goals { figure.covers_in_its_curve(clicked) } else { figure.covers(clicked) };
+        let (goals, system) = (self.k.of_goals(), self.k.system.is_some());
+        let covers = |figure: &Figure| if goals { figure.covers_in_its_curve(clicked) } else { !system && figure.covers(clicked) };
         let under: Vec<&str> = self.now.plain.on(&diagram).filter(|(_, figure)| covers(figure)).map(|(actor, _)| actor.as_str()).collect();
         if !under.is_empty() {
             let selected = selected(&self.h);
@@ -787,7 +860,7 @@ impl Walk {
         let name = typed.filter(|_| self.n.under(3) == 0).unwrap_or_else(|| self.n.one(&self.k.names).unwrap().to_string());
         let folder = self.n.one(&PACKAGES).unwrap();
         let its = |verb: &str| format!("uml.{word}.{verb}");
-        let rows = if self.k.of_goals() { 62 } else { 46 };
+        let rows = if self.k.of_goals() || self.k.system.is_some() { 62 } else { 46 };
         let (what, command, params) = match self.n.under(rows) {
             0..12 if let Some(respelled) = respelled => ("respells the one in the way", its("rename"), respelled),
             0..9 => ("adds one", its("add"), json!({ held_in: owner, "name": name })),
@@ -1043,6 +1116,15 @@ fn new_use_case_beside_an_agent_makes_what_it_says() {
     assert!(never.is_empty(), "never taken: {never:?} of {met:?}");
 }
 
+#[test]
+fn new_class_and_new_component_beside_an_agent_make_what_they_say() {
+    for kind in [&CLASS, &COMPONENT] {
+        let met = walks(kind, 1, 24);
+        let never: Vec<&str> = STEPS.into_iter().filter(|step| *step != "a click on a figure" && !met.contains_key(step)).collect();
+        assert!(never.is_empty(), "{}: never taken: {never:?} of {met:?}", kind.numbered);
+    }
+}
+
 fn long_run(kind: &'static Kind) {
     let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
     let met = walks(kind, given("LONG_SEED").unwrap_or(763), given("LONG_ROUNDS").unwrap_or(500));
@@ -1059,4 +1141,10 @@ fn long_run_new_actor_beside_an_agent() {
 #[ignore = "a long run"]
 fn long_run_new_use_case_beside_an_agent() {
     long_run(&USE_CASE);
+}
+
+#[test]
+#[ignore = "a long run"]
+fn long_run_new_class_and_new_component_beside_an_agent() {
+    [&CLASS, &COMPONENT].into_iter().for_each(long_run);
 }

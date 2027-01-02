@@ -27,7 +27,11 @@ pub(crate) fn offer() -> (&'static str, String, &'static Icon) {
 }
 
 pub(crate) fn free_name(store: &Store, package: Obj) -> Option<String> {
-    fresh_name("Component", archforge_uml::names::classifiers(store, package).into_iter().map(|c| name(store, c)), false)
+    free_classifier_name(store, package, "Component")
+}
+
+pub(crate) fn free_classifier_name(store: &Store, package: Obj, stem: &str) -> Option<String> {
+    fresh_name(stem, archforge_uml::names::classifiers(store, package).into_iter().map(|c| name(store, c)), false)
 }
 
 fn owner_path(store: &Store, component: Obj) -> Vec<String> {
