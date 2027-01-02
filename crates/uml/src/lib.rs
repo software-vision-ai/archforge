@@ -272,6 +272,8 @@ impl Notation for UmlNotation {
     }
 
     fn outline(&self, store: &Store, element: Obj, at: &Rect) -> Option<Outline> {
+        #[cfg(any(test, feature = "testing"))]
+        testing::outline();
         match store.class_of(element).ok()? {
             c if c == ACTOR => {
                 let placed = stick(&archforge_core::name_of(store, element), at);

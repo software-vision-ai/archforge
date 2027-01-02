@@ -7,10 +7,11 @@ use super::toolbars::press;
 use super::use_case_contexts::{SIZE, doc, library, reopened, run, select, undo, with_store};
 use super::*;
 use archforge_mof::{Obj, Store, Value};
+use archforge_shell_api::editing::Gesture;
 use archforge_shell_api::state::{Explorer, Panel};
 use archforge_ui_egui::ux::palette;
 use archforge_uml as u;
-use egui::{Color32, Key, Pos2, Rect, vec2};
+use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use serde_json::json;
 
 pub(super) const WORD: &str = "«include»";
@@ -269,6 +270,54 @@ fn an_includes_word_is_not_pushed_by_a_line_that_is_being_dragged_away() {
     super::actor_figures::held(&mut h, goal, &[goal + vec2(0.0, 40.0), goal + vec2(-120.0, 400.0)], |h| seen.push(word_at(h, &edge)));
     let free = word_at(&h, &edge);
     assert!(free != crossed && seen[1] == free, "{crossed:?} while they crossed, {seen:?} while it is dragged, {free:?} after");
+}
+
+fn crowd(goals: usize) -> (Window, Vec<String>, usize) {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    let package = &made["Shop"];
+    (h.state_mut().state.explorer_collapsed, h.state_mut().state.panel_collapsed) = (true, true);
+    h.state_mut().canvas.minimap_open = false;
+    let d = run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": package, "name": "Crowd" }));
+    open(&mut h, &d);
+    let (mut nodes, mut before, mut lines) = (Vec::new(), Vec::<String>::new(), 0);
+    let filled = h.state_mut().session.as_mut().unwrap().batch("Fill", |b| {
+        for i in 0..goals {
+            let goal = text(&b.execute("uml.use-case.add", &json!({ "name": format!("Goal {i}"), "owner": package }))?["id"]);
+            nodes.push(text(&b.execute("diagram.place", &json!({ "diagram": d, "element": goal, "x": i % 10 * 330, "y": i / 10 * 230 }))?["id"]));
+            for back in [1, 10].into_iter().filter(|back| i >= *back) {
+                b.execute("uml.include.add", &json!({ "including": before[i - back], "included": goal }))?;
+                lines += 1;
+            }
+            before.push(goal);
+        }
+        b.execute("diagram.connect-all", &json!({ "diagram": d }))?;
+        Ok(())
+    });
+    filled.unwrap();
+    (h.state_mut().canvas.zoom, h.state_mut().canvas.pan) = (0.3, vec2(20.0, 20.0));
+    h.run();
+    (h, nodes, lines)
+}
+
+#[test]
+fn a_frame_of_a_drag_works_out_each_figure_a_few_times_however_many_are_dragged() {
+    let outlined = archforge_uml::testing::outlined;
+    for goals in [40, 120] {
+        let (mut h, nodes, lines) = crowd(goals);
+        assert_eq!(painted(&h).iter().filter(|t| *t == WORD).count(), lines, "every word is in sight");
+        agent(&mut h, "view.select", json!({ "ids": nodes }));
+        let from = rect_of(&h, &node_id(&nodes[0])).center();
+        h.event(Event::PointerMoved(from));
+        h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        h.run();
+        h.event(Event::PointerMoved(from + vec2(30.0, 20.0)));
+        h.run();
+        assert!(matches!(&h.state().canvas.gesture, Some(Gesture::Move { nodes, .. }) if nodes.len() == goals), "all of them are dragged");
+        let before = outlined();
+        h.step();
+        let counted = outlined() - before;
+        assert!(counted > 0 && counted <= 3 * (goals + lines), "{goals} goals and {lines} lines dragged: {counted} outlines worked out in a frame");
+    }
 }
 
 #[test]

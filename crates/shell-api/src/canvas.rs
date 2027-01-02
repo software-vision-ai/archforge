@@ -703,6 +703,7 @@ pub struct Drawing<'a> {
     pub grid: &'a Grid,
     pub spreads: Option<std::collections::HashMap<Obj, archforge_diagram::route::Lane>>,
     pub drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
+    pub moved: archforge_diagram::grid::Figures,
     pub hovered: Option<Obj>,
     pub end_drag: Option<(Uuid, u8, Pos2)>,
     pub segment_drag: Option<(Uuid, Vec<(f64, f64)>)>,
@@ -771,7 +772,7 @@ impl Drawing<'_> {
         move |area| {
             let area = self.on_canvas(area);
             self.grid.any_figure_in(&area, |n, at| !self.drawn.contains_key(&n) && !around(n, at, &area))
-                || self.drawn.iter().any(|(n, (at, _))| !around(*n, at, &area) && self.outline(*n).meets(&area))
+                || self.moved.any_in(&area, |n, at| !around(n, at, &area))
         }
     }
 

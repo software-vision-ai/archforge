@@ -700,6 +700,10 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         let at = at(n);
         notations.node_outline(store, n, &at).map_or(at, |outline| outline.extent())
     };
+    let moved = archforge_diagram::grid::Figures::placed(drawn.iter().map(|(n, (at, _))| {
+        let outline = notations.node_outline(store, *n, at);
+        (*n, grid.depth(*n), *at, outline.unwrap_or(archforge_diagram::grid::Outline::whole(*at)))
+    }));
     let spreads = (!drawn.is_empty()).then(|| archforge_diagram::route::spreads(store, d, |e| notations.line_hidden(store, e), drawn_at));
     let draw = Drawing {
         p,
@@ -718,6 +722,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         grid,
         spreads,
         drawn,
+        moved,
         hovered: live.hovered,
         end_drag: live.end_drag,
         segment_drag: live.segment_drag,

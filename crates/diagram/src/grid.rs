@@ -332,11 +332,44 @@ struct EdgeItem {
     bounds: Rect,
 }
 
+#[derive(Default)]
+pub struct Figures {
+    items: Vec<NodeItem>,
+    cells: BTreeMap<(i64, i64), Vec<usize>>,
+}
+
+impl Figures {
+    pub fn placed(figures: impl IntoIterator<Item = (Obj, Depth, Rect, Outline)>) -> Figures {
+        let mut placed = Figures::default();
+        for (obj, depth, rect, outline) in figures {
+            let room = rect.union(&outline.extent());
+            placed.add(NodeItem { obj, depth, rect, outline }, &room);
+        }
+        placed
+    }
+
+    fn add(&mut self, item: NodeItem, room: &Rect) {
+        for c in room.node_cells() {
+            self.cells.entry(c).or_default().push(self.items.len());
+        }
+        self.items.push(item);
+    }
+
+    pub fn any_in(&self, area: &Rect, counts: impl Fn(Obj, &Rect) -> bool) -> bool {
+        let mut here = cells(area).filter_map(|c| self.cells.get(&c)).flatten().filter_map(|i| self.items.get(*i));
+        here.any(|item| item.outline.meets(area) && counts(item.obj, &item.rect))
+    }
+}
+
+fn cells(area: &Rect) -> impl Iterator<Item = (i64, i64)> + use<> {
+    let capped = area.is_finite().then(|| area.node_cells());
+    capped.into_iter().flatten()
+}
+
 pub struct Grid {
-    nodes: Vec<NodeItem>,
+    figures: Figures,
     index_of: BTreeMap<Obj, usize>,
     edges: Vec<EdgeItem>,
-    node_cells: BTreeMap<(i64, i64), Vec<usize>>,
     edge_cells: BTreeMap<(i64, i64), Vec<usize>>,
     spreads: std::collections::HashMap<Obj, crate::route::Lane>,
     row_lines: bool,
@@ -468,17 +501,13 @@ impl Grid {
         bounds: impl Fn(Obj) -> Rect,
         outline: impl Fn(Obj, &Rect) -> Option<Outline>,
     ) -> Grid {
-        let mut nodes = Vec::new();
-        let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+        let mut figures = Figures::default();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
         for (n, depth, rect) in drawing_order(store, diagram, depth, &bounds) {
-            let i = nodes.len();
-            index_of.insert(n, i);
-            for c in rect.node_cells() {
-                node_cells.entry(c).or_default().push(i);
-            }
-            nodes.push(NodeItem { obj: n, depth, rect, outline: outline(n, &rect).unwrap_or(Outline::whole(rect)) });
+            index_of.insert(n, figures.items.len());
+            figures.add(NodeItem { obj: n, depth, rect, outline: outline(n, &rect).unwrap_or(Outline::whole(rect)) }, &rect);
         }
+        let nodes = &figures.items;
         let mut edges = Vec::new();
         let mut edge_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let all: Vec<Obj> = store.list(diagram, diagram::EDGE).unwrap_or_default().iter().filter_map(Value::as_ref).collect();
@@ -553,7 +582,7 @@ impl Grid {
             }
             edges.push(EdgeItem { obj: e, points, bounds });
         }
-        Grid { nodes, index_of, edges, node_cells, edge_cells, spreads, row_lines }
+        Grid { figures, index_of, edges, edge_cells, spreads, row_lines }
     }
 
     pub fn row_lines(&self) -> bool {
@@ -561,15 +590,15 @@ impl Grid {
     }
 
     pub fn len(&self) -> (usize, usize) {
-        (self.nodes.len(), self.edges.len())
+        (self.figures.items.len(), self.edges.len())
     }
 
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty() && self.edges.is_empty()
+        self.figures.items.is_empty() && self.edges.is_empty()
     }
 
     pub fn sort_drawn(&self, nodes: &mut [Obj]) {
-        let at: BTreeMap<Obj, usize> = self.nodes.iter().enumerate().map(|(i, item)| (item.obj, i)).collect();
+        let at: BTreeMap<Obj, usize> = self.figures.items.iter().enumerate().map(|(i, item)| (item.obj, i)).collect();
         nodes.sort_by_key(|n| at.get(n).copied().unwrap_or(usize::MAX));
     }
 
@@ -578,7 +607,7 @@ impl Grid {
     }
 
     fn item(&self, n: Obj) -> Option<&NodeItem> {
-        self.index_of.get(&n).and_then(|i| self.nodes.get(*i))
+        self.index_of.get(&n).and_then(|i| self.figures.items.get(*i))
     }
 
     pub fn rect(&self, n: Obj) -> Option<Rect> {
@@ -607,20 +636,14 @@ impl Grid {
     }
 
     pub fn any_figure_in(&self, area: &Rect, counts: impl Fn(Obj, &Rect) -> bool) -> bool {
-        let mut here = self.cells(area).filter_map(|c| self.node_cells.get(&c)).flatten().filter_map(|i| self.nodes.get(*i));
-        here.any(|item| item.outline.meets(area) && counts(item.obj, &item.rect))
+        self.figures.any_in(area, counts)
     }
 
     pub fn any_line_in(&self, area: &Rect, counts: impl Fn(Obj) -> bool) -> bool {
         let whole = Outline::whole(*area);
         let met = |item: &EdgeItem| item.bounds.intersects(area) && item.points.windows(2).any(|leg| whole.first_met(leg[0], leg[1]).is_some());
-        let mut here = self.cells(area).filter_map(|c| self.edge_cells.get(&c)).flatten().filter_map(|i| self.edges.get(*i));
+        let mut here = cells(area).filter_map(|c| self.edge_cells.get(&c)).flatten().filter_map(|i| self.edges.get(*i));
         here.any(|item| met(item) && counts(item.obj))
-    }
-
-    fn cells(&self, area: &Rect) -> impl Iterator<Item = (i64, i64)> + use<> {
-        let capped = area.is_finite().then(|| area.node_cells());
-        capped.into_iter().flatten()
     }
 
     pub fn spread(&self, e: Obj) -> Option<crate::route::Lane> {
@@ -628,7 +651,7 @@ impl Grid {
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = (Obj, Rect)> + '_ {
-        self.nodes.iter().map(|item| (item.obj, item.rect))
+        self.figures.items.iter().map(|item| (item.obj, item.rect))
     }
 
     pub fn lines(&self) -> impl Iterator<Item = (Obj, &[(f64, f64)])> {
@@ -662,7 +685,7 @@ impl Grid {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        let here = || self.node_cells.get(&(cell(x), cell(y))).into_iter().flatten().filter_map(|i| Some((i, self.nodes.get(*i)?)));
+        let here = || self.figures.cells.get(&(cell(x), cell(y))).into_iter().flatten().filter_map(|i| Some((i, self.figures.items.get(*i)?)));
         let topmost = |holds: &dyn Fn(&NodeItem) -> bool| here().filter(|(_, n)| holds(n) && keep(n.obj)).max_by_key(|(i, _)| *i).map(|(_, n)| n.obj);
         topmost(&|n| n.depth != Depth::Ground && n.outline.contains(x, y))
             .map(Hit::Node)
@@ -680,12 +703,18 @@ impl Grid {
         let ((x0, y0), (x1, y1)) = view.span();
         let wide = (x1 - x0).saturating_add(1).saturating_mul((y1 - y0).saturating_add(1)) > MAX_VIEW_CELLS;
         if wide {
-            nodes.extend(self.nodes.iter().enumerate().filter(|(_, n)| n.rect.intersects(&view)).map(|(i, _)| i));
+            nodes.extend(self.figures.items.iter().enumerate().filter(|(_, n)| n.rect.intersects(&view)).map(|(i, _)| i));
             edges.extend(self.edges.iter().enumerate().filter(|(_, e)| e.bounds.intersects(&view)).map(|(i, _)| i));
         } else {
             for c in (x0..=x1).flat_map(|cx| (y0..=y1).map(move |cy| (cx, cy))) {
                 nodes.extend(
-                    self.node_cells.get(&c).into_iter().flatten().filter(|i| self.nodes.get(**i).is_some_and(|n| n.rect.intersects(&view))).copied(),
+                    self.figures
+                        .cells
+                        .get(&c)
+                        .into_iter()
+                        .flatten()
+                        .filter(|i| self.figures.items.get(**i).is_some_and(|n| n.rect.intersects(&view)))
+                        .copied(),
                 );
                 edges.extend(
                     self.edge_cells
@@ -698,7 +727,7 @@ impl Grid {
             }
         }
         Visible {
-            nodes: nodes.into_iter().filter_map(|i| self.nodes.get(i)).map(|n| n.obj).collect(),
+            nodes: nodes.into_iter().filter_map(|i| self.figures.items.get(i)).map(|n| n.obj).collect(),
             edges: edges.into_iter().filter_map(|i| self.edges.get(i)).map(|e| e.obj).collect(),
         }
     }

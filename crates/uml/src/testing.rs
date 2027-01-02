@@ -6,6 +6,7 @@ thread_local! {
     static VISITED: Cell<usize> = const { Cell::new(0) };
     static SIZED: Cell<usize> = const { Cell::new(0) };
     static MEASURED: Cell<usize> = const { Cell::new(0) };
+    static OUTLINED: Cell<usize> = const { Cell::new(0) };
 }
 
 pub fn unchecked<T>(f: impl FnOnce() -> T) -> T {
@@ -53,4 +54,12 @@ pub fn measured() -> usize {
 
 pub(crate) fn measure() {
     MEASURED.set(MEASURED.get().saturating_add(1));
+}
+
+pub fn outlined() -> usize {
+    OUTLINED.get()
+}
+
+pub(crate) fn outline() {
+    OUTLINED.set(OUTLINED.get().saturating_add(1));
 }
