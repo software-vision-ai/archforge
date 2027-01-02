@@ -10,7 +10,7 @@ development started, and a system's databases are one more aspect, kept in the s
 draws both today, and what is planned is listed below. A package, a use case, a class, an association
 class, an interface or a component can have UML use case diagrams too, which show actors, use cases, the
 associations between them and notes. An association says which actor takes part in which use case.
-System boundaries are not drawn yet.
+System boundaries are not drawn yet, and neither are the includes between use cases that an agent makes.
 
 ## What it does today
 

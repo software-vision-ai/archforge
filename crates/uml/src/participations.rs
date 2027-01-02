@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use archforge_engine::{CommandError, CommonSubject, Params, ParticipationRule, Reason};
+use archforge_engine::{CommandError, CommonSubject, Named, Params, ParticipationRule, Reason};
 use archforge_mof::{Delta, Obj, Op, PropId, Store, TypeRef, Value};
 
 use crate::applications::name_or_id;
@@ -148,9 +148,12 @@ impl Problem {
             Problem::KeepsKind(_) => Reason::Participation(ParticipationRule::KeepsKind),
             Problem::Again(_) => Reason::Again { relationship: "association" },
             Problem::CommonSubject { goal, other, subject } => {
-                let [goal_name, other_name] = told_apart(store, goal, other);
-                let other = (goal != other).then_some(other_name);
-                Reason::CommonSubject(Box::new(CommonSubject { goal: goal_name, other, subject: name_or_id(store, subject).into() }))
+                let called = |o: Obj| match crate::nesting::told_apart(store, &[goal, other], o) {
+                    Named::Name(name) => name.into(),
+                    Named::Unnamed { .. } => name_or_id(store, o).into(),
+                };
+                let other_name = (goal != other).then(|| called(other));
+                Reason::CommonSubject(Box::new(CommonSubject { goal: called(goal), other: other_name, subject: name_or_id(store, subject).into() }))
             }
         }
     }
@@ -158,18 +161,6 @@ impl Problem {
     pub(crate) fn refusal(self, store: &Store, key: &str, from: Obj, to: Obj) -> CommandError {
         refuse(key, self.why(store, from, to)).because(self.reason(store))
     }
-}
-
-fn told_apart(store: &Store, one: Obj, other: Obj) -> [Box<str>; 2] {
-    let pair = [one, other];
-    let names = pair.map(|o| name_or_id(store, o));
-    if one == other || !archforge_mof::same_name(&names[0], &names[1]) {
-        return names.map(Into::into);
-    }
-    pair.map(|o| {
-        let path = crate::nesting::owners(store, o).into_iter().chain([o]).map(|o| name_of(store, o));
-        path.collect::<Vec<_>>().join("::").into()
-    })
 }
 
 pub(crate) fn end_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {

@@ -613,6 +613,61 @@ fn an_agent_makes_moves_and_offers_use_cases() {
     assert_eq!(asked("uml_use_case_list", json!({})).unwrap()["use_cases"], json!([]), "gone with the class that owned them");
 }
 
+#[test]
+fn an_agent_makes_moves_reads_describes_and_removes_includes() {
+    let (session, sales, ..) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap()
+    };
+    let asked = |name: &str, args: Value| -> Result<Value, String> {
+        let reply = call(&catalog, name, args);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let id = |name: &str, args: Value| asked(name, args).unwrap()["id"].clone();
+    let [reserve, renew, find, check] = ["Reserve a book", "Renew a loan", "Find a copy", "Check availability"]
+        .map(|name| id("uml_use_case_add", json!({ "owner": sales, "name": name })));
+    let buyer = id("uml_actor_add", json!({ "package": sales, "name": "Buyer" }));
+    let include = |including: &Value, included: &Value| json!({ "including": including, "included": included });
+    let [checks, _, looks] = [(&reserve, &check), (&renew, &check), (&check, &find)].map(|(a, b)| id("uml_include_add", include(a, b)));
+    asked("element_describe", json!({ "element": checks, "text": "First of all." })).unwrap();
+    let before = agent.0.borrow().token();
+    for (tool, args, why) in [
+        ("uml_include_add", include(&reserve, &check), "Reserve a book includes Check availability already"),
+        ("uml_include_add", include(&check, &check), "a use case cannot include itself"),
+        ("uml_include_add", include(&check, &renew), "Renew a loan already includes Check availability. A use case cannot include itself"),
+        ("uml_include_add", include(&find, &reserve), "Reserve a book already includes Find a copy through Check availability."),
+        ("uml_include_add", include(&reserve, &buyer), "is an actor; an include here joins use cases only"),
+        ("uml_relationship_reconnect", json!({ "relationship": looks, "end": "target", "class": reserve }), "Reserve a book already includes"),
+    ] {
+        let refused = asked(tool, args).unwrap_err();
+        assert!(refused.contains(why), "{tool}: {refused}");
+    }
+    assert_eq!(agent.0.borrow().token(), before, "nothing changed");
+    let listed = |goal: &Value| asked("uml_relationship_list", json!({ "class": goal })).unwrap()["relationships"].clone();
+    assert_eq!(
+        listed(&reserve),
+        json!([{ "id": checks, "kind": "include", "name": "", "description": "First of all.", "findings": [], "including": reserve, "included": check }])
+    );
+    assert_eq!(listed(&check).as_array().unwrap().len(), 3);
+    let goals = asked("uml_use_case_list", json!({})).unwrap()["use_cases"].clone();
+    let of = |goal: &Value| goals.as_array().unwrap().iter().find(|g| g["id"] == *goal).unwrap()["includes"].clone();
+    assert_eq!([of(&reserve), of(&find)], [json!([{ "id": check, "name": "Check availability", "include": checks }]), json!([])]);
+    asked("uml_relationship_reconnect", json!({ "relationship": checks, "end": "source", "class": renew, "other": find })).unwrap();
+    assert_eq!(listed(&reserve), json!([]));
+    let of_renew = listed(&renew);
+    let moved = of_renew.as_array().unwrap().iter().find(|i| i["id"] == checks).expect("at the use case it moved to");
+    assert_eq!([&moved["including"], &moved["included"], &moved["description"]], [&renew, &find, &json!("First of all.")]);
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    assert_eq!(call(&read_only, "uml_include_add", include(&reserve, &renew))["error"]["code"], json!(archforge_mcp::READ_ONLY));
+    asked("element_remove", json!({ "ids": [checks] })).unwrap();
+    assert_eq!(listed(&find).as_array().unwrap().len(), 1, "only what Check availability includes is left");
+}
+
 fn uuid(text: &str) -> archforge_mof::Uuid {
     archforge_mof::Uuid::parse(text).unwrap()
 }

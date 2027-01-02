@@ -837,6 +837,10 @@ pub fn ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
         c if c == PACKAGE_MERGE => {
             Some((one(store, element, package_merge::RECEIVING_PACKAGE)?, one(store, element, package_merge::MERGED_PACKAGE)?))
         }
+        c if c == crate::INCLUDE => {
+            let (including, included) = crate::inclusions::ends(store, element);
+            Some((including?, included?))
+        }
         _ => None,
     }
 }

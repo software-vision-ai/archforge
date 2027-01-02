@@ -9,7 +9,7 @@ pub const MAX_DESCRIPTION: usize = 4096;
 
 pub const MAX_COMMENTS: usize = 64;
 
-const DESCRIBABLE: &str = "a package, a class, an interface, an enumeration, a data type, a primitive type, an association class, a component, an actor, a use case, an attribute, an operation, a literal, an association, a generalization, a dependency, an interface realization or a generalization set";
+const DESCRIBABLE: &str = "a package, a class, an interface, an enumeration, a data type, a primitive type, an association class, a component, an actor, a use case, an attribute, an operation, a literal, an association, a generalization, a dependency, an interface realization, an include or a generalization set";
 
 pub fn describable(store: &Store, o: Obj) -> bool {
     let Ok(class) = store.class_of(o) else { return false };
@@ -18,7 +18,8 @@ pub fn describable(store: &Store, o: Obj) -> bool {
     }
     crate::is_classifier(class)
         || crate::is_relationship(class)
-        || [PACKAGE, crate::ACTOR, crate::USE_CASE, crate::COMPONENT, OPERATION, ENUMERATION_LITERAL, crate::GENERALIZATION_SET].contains(&class)
+        || [PACKAGE, crate::ACTOR, crate::USE_CASE, crate::COMPONENT, crate::INCLUDE, OPERATION, ENUMERATION_LITERAL, crate::GENERALIZATION_SET]
+            .contains(&class)
 }
 
 fn owned_comments(store: &Store, element: Obj) -> (impl Iterator<Item = Obj> + '_, bool) {

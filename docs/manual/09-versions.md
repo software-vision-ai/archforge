@@ -343,6 +343,9 @@ An association without a name reads by both its ends, such as *Member → Lend a
 case. When one end moved to another element, the row is the end's, marked **C**, and its place names both ends as
 they are now.
 
+An include reads by its two use cases too, the one that includes first, such as *Reserve a book → Check
+availability*. When either end moved, the row is the include's, marked **C**, with both use cases as they are now.
+
 An object diagram that shows the type of other values than before is one row under **Diagrams**,
 marked **C**, that names the value, such as *Family: type of don.age shown*. Several values read as
 their number, such as *Family: types of 3 values shown*. The model itself did not change.
@@ -731,7 +734,9 @@ type, or the columns of a key. The two branches may not change such a list in di
 add the same value to an ER enum type at the same place in its list, that merges. If both add the same
 parameter to an operation, it doesn't, because Dolt takes it for two. If both associate the same actor with the same
 use case, both associations are there. If one branch associates two use cases and the other gives them a subject in
-common, that merges too, though UML rules it out: remove the subject from one of them, or the association. Where they changed such a list, or
+common, that merges too, though UML rules it out: remove the subject from one of them, or the association. If each makes one
+use case include the other, one in each direction, both includes are there, and the two use cases include each other: have an
+agent remove one of the includes. If both make the same include, it is there twice. Where they changed such a list, or
 anything else, in different ways, or where one removed what the other uses, Dolt says that there are
 conflicts or constraint violations and stops. Give the merge up, and both branches are as they were:
 

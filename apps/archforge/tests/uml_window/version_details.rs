@@ -495,3 +495,59 @@ fn a_double_click_on_a_changed_element_leaves_the_reason_of_a_refused_name() {
     let why = h.state().canvas.notice.clone().expect("nothing says why the name is gone");
     assert!(painted(&h).contains(&why), "{why}");
 }
+
+#[test]
+fn a_comparison_calls_every_change_of_an_include_an_include() {
+    use archforge_ui_egui::i18n::{fmt, tr};
+    use serde_json::json;
+    for (language, word) in [("en", "Include"), ("de", "Include-Beziehung")] {
+        in_both_appearances(|theme| {
+            let (mut h, host) = versions_panel(theme);
+            h.state_mut().state.language = language.into();
+            let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+            let goals = ["Reserve a book", "Renew a loan", "Check availability", "Find a copy"]
+                .map(|name| edit(&mut h, "uml.use-case.add", json!({ "owner": library, "name": name })));
+            let [reserve, renew, check, find] = &goals;
+            let include = |h: &mut _, a: &String, b: &String| edit(h, "uml.include.add", json!({ "including": a, "included": b }));
+            let [moved, removed] = [(reserve, check), (renew, check)].map(|(a, b)| include(&mut h, a, b));
+            versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+            h.run_steps(2);
+            let rows = rows_now(&h);
+            answer_read(&mut h, &host, Ok(rows));
+            super::compared(&mut h);
+            let added = include(&mut h, check, find);
+            edit(&mut h, "uml.relationship.reconnect", json!({ "relationship": moved, "end": "target", "class": find }));
+            edit(&mut h, "element.remove", json!({ "ids": [removed] }));
+            list_still(&mut h);
+            let all = archforge_ui_egui::testing::changes(h.state()).to_vec();
+            let listed: Vec<_> = all.iter().map(|r| r.id.to_string()).collect();
+            assert!(!goals.iter().any(|goal| listed.contains(goal)), "{language} {theme:?}: no use case is listed for its includes");
+            let open = |h: &mut Harness<'static, Shell>, id: &str, side: &str| {
+                let row = all.iter().find(|r| r.id.to_string() == id).cloned().expect(id);
+                archforge_ui_egui::testing::open_change(h.state_mut(), row);
+                h.run_steps(2);
+                let shown = format!("workspace.change-view.{side}.name");
+                frames_until(h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, &shown));
+            };
+            for (id, side, name) in [
+                (&added, "after", "Check availability → Find a copy"),
+                (&moved, "after", "Reserve a book → Find a copy"),
+                (&moved, "before", "Reserve a book → Check availability"),
+                (&removed, "before", "Renew a loan → Check availability"),
+            ] {
+                open(&mut h, id, side);
+                assert!(h.query_all_by_label_contains(&format!("{word}, {name}")).count() > 0, "{language} {theme:?}: {name}");
+            }
+            edit(&mut h, "uml.use-case.rename", json!({ "use_case": check, "name": "Check the shelf" }));
+            list_still(&mut h);
+            let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == *check).cloned().expect("renamed");
+            archforge_ui_egui::testing::open_change(h.state_mut(), row);
+            h.run_steps(2);
+            frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, "workspace.change-view.after.name"));
+            let said =
+                format!("{}, {}", tr("Relationships"), fmt(&tr("{name} → {to}{note}"), &[("name", word), ("to", "Find a copy"), ("note", "")]));
+            assert!(h.query_all_by_label_contains(&said).count() > 0, "{language} {theme:?}: {said}");
+        });
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}

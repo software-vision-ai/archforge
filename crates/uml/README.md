@@ -17,7 +17,7 @@ rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml
 type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `components::{specs, components}`: `uml.component.{add, rename, move, list}` (AR-974), see *Components*; `use_cases::{specs, all, owned, classifier_owner, subjects, offered, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
 possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
-`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; `inclusions::{specs, problem, ends, included, including, Choice, Kept, Problem, Way}`: `uml.include.add` (AR-978), see *Inclusions*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -254,7 +254,7 @@ that refers to what it changed, then every merge reaching their receiving packag
 parameter, with nothing kept and no undo step, only a merge the change left breaking C1–C3 that the change broke
 (`package_relationships::merge_containment` for a package placed under another) and an affected receiving package whose
 rules can no longer be checked within their limits, as `Reason::ResourceLimit`; before that it refuses a change that gives two associated
-use cases a subject in common (see *Participations*); a model with no merges does no merge work,
+use cases a subject in common (see *Participations*) and one that closes a new circle of includes (see *Inclusions*); a model with no merges does no merge work,
 and every other merge rule broken is answered in the status and findings; `uml.package-merge.findings` (AR-628), a query,
 lists a page of the merge `relationship`'s findings, checked as `.add` checks them, from the start or from a `cursor`
 (`pages::Cursor`, opaque hexadecimal of the session's history, the store's `changes`, the merge's id, the offset and a check),
@@ -776,6 +776,29 @@ use cases' subjects the change touched, and refuses only what was not so before,
 edit beside it and can be repaired. A merge of two branches is not an edit: it keeps what both branches wrote, also where
 that gives two associated use cases a common subject, which is then such a file.
 
+**Inclusions** (AR-978). A use case takes in the behaviour of another through a UML `Include`, which `uml.include.add` makes
+without a name: the including use case owns it in its `include`, and its `addition` is the included one. Any two use cases
+of the model fit, whoever owns them, and a new name, owner or subject changes none of their includes.
+
+One pair has one include in each direction, and no use case includes itself, directly or through others. The latter is UML's
+rule `cannot_include_self` (18.2.5.6), the former Archforge's own. One function answers for every caller, the commands and an
+interface alike: `inclusions::problem`, whether one use case may include another with one include left out, the one that an edit
+moves. Its `Problem` gives an English sentence (`why`) and a typed reason (`reason`): `Itself`, `Again` with the include there is,
+or `Circle` with the shortest way back. `Way` keeps the first two and the last of more than four use cases on it and counts the
+rest. `Choice::of` holds one end and answers the same for every use case at the other end after one walk of the includes, so a
+list of targets costs no more than one of them. Only includes count, and the walk sees each use case once, so it ends on a circle
+too.
+
+`uml.relationship.reconnect` moves either end of an include, or both with `other`, as it moves an association's. The include goes
+to the use case that includes and keeps its id, its description and its lines. `INCLUDE` is not among `RELATIONSHIPS`, the
+relationships between classifiers that a constraint or a structure diagram takes, and no diagram draws one yet.
+
+`revalidation::commit_check` reads each finished change, a batch as a whole, and refuses one that closes a circle with an
+include that it wrote. It leaves every other include alone. So a file with a circle, or with one pair twice, opens, takes every
+edit beside them and is repaired by moving or removing an include. A merge of two branches is not an edit: it keeps what both
+wrote, also where each wrote one half of a circle or both wrote the same pair, which is then such a file. `INCLUDE` is among
+`LEAVES`, as an include holds no use case: branches that each move another include to another use case merge.
+
 **Effective results** (AR-642, Decision 13). `effective` holds a receiving package's effective
 contents as dedicated read-only records, never model objects: `EffectiveResult` with its `Header`
 (the `ResultContext`, `Completeness`, `Status` and the package's display path, each a `Path` of
@@ -1109,6 +1132,10 @@ renaming and reconnecting; the box on two diagrams; rows read back identical; th
 actor and a use case associated from either side; every pair of kinds made or refused with its sort of reason; what a file has beyond
 that kept; either end moved; a common subject refused however it is written, and a file that has one repaired. What a use case
 diagram draws of them is in `tests/use_case_diagrams.rs`.
+`tests/inclusions.rs` (AR-978): one use case including many and included by many; every kind of element refused at either end; a
+pair once; a circle refused with the way back, by command, by batch and however it is written; the other relationships of use cases
+making none; either end and both moved, judged without the include that moves; a file with a circle and a pair twice kept and repaired; gone with
+either use case; `Choice` held against `problem` on graphs at random; a thousand in a row judged well within a frame.
 `tests/nary_associations.rs` (AR-128):
 made with three and four ends, each one undo step, and drawn as one; too few ends and a data type refused; a class at two
 ends with different roles; no aggregation on an n-ary end; ends added, removed and reconnected with their legs on two
