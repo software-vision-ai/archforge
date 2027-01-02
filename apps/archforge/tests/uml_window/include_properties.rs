@@ -141,6 +141,8 @@ fn both_ends_picked_turn_an_include_round_in_one_step() {
         let before = rows_now(&h);
         pick(&mut h, INCLUDING, &because("Check availability", "itself"));
         assert_eq!(called(&h, REFUSED), "A use case cannot include itself", "{theme:?}");
+        let goals = listed(&mut h, INCLUDED);
+        assert!(goals.contains(&because("Check availability", "itself")), "{theme:?}: beside the end picked, not the written one: {goals:?}");
         pick(&mut h, INCLUDED, &goal("Reserve a book"));
         assert_eq!(called(&h, SAID), "After Apply, Check availability uses the behaviour of Reserve a book.", "{theme:?}");
         assert!(!there(&h, REFUSED), "{theme:?}: the pair that results counts");
@@ -517,13 +519,14 @@ fn an_older_version_shows_an_include_and_leads_on_but_changes_nothing() {
 }
 
 #[test]
-fn a_circle_from_a_file_is_opened_by_moving_an_end() {
+fn a_circle_and_a_pair_twice_from_a_file_are_opened_by_moving_an_end() {
     in_both_appearances(|theme| {
         let Lending { h, made, .. } = reserving(theme, SIZE);
         let mut lines = Vec::new();
         let mut h = with_store(&h, theme, SIZE, |st| {
-            let [reserve, check] = RESERVES.map(|name| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap());
-            for (including, included, name) in [(reserve, check, "looks first"), (check, reserve, "")] {
+            let [reserve, check, renew, shelf] =
+                [RESERVES[0], RESERVES[1], "Renew a loan", "Look up a shelf"].map(|name| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap());
+            for (including, included, name) in [(reserve, check, "looks first"), (check, reserve, ""), (renew, shelf, ""), (renew, shelf, "twice")] {
                 let i = st.create(u::INCLUDE).unwrap();
                 st.set(i, u::named_element::NAME, Value::Str(name.into())).unwrap();
                 st.set(i, u::include::ADDITION, Value::Ref(included)).unwrap();
@@ -536,6 +539,14 @@ fn a_circle_from_a_file_is_opened_by_moving_an_end() {
         for words in ["looks first", "Include · Commerce platform › Services", "Reserve a book uses the behaviour of Check availability."] {
             assert!(painted(&h).iter().any(|t| t == words), "{theme:?}: {words} in {:?}", painted(&h));
         }
+        for (line, now) in [(&lines[0], RESERVES), (&lines[3], ["Renew a loan", "Look up a shelf"])] {
+            select(&mut h, &[line]);
+            for (end, name) in [INCLUDING, INCLUDED].into_iter().zip(now) {
+                let goals = listed(&mut h, end);
+                assert!(goals.contains(&goal(name)), "{theme:?}: no reason against the end that is there: {goals:?}");
+            }
+        }
+        select(&mut h, &[&lines[0]]);
         pick(&mut h, INCLUDED, &goal("Find a copy"));
         press(&mut h, APPLY);
         assert_eq!(
@@ -545,6 +556,26 @@ fn a_circle_from_a_file_is_opened_by_moving_an_end() {
         );
         undo(&mut h);
     });
+}
+
+#[test]
+fn a_use_case_without_a_name_reads_the_same_in_the_lists_the_sentence_and_the_rows() {
+    let Lending { h, made, .. } = reserving(ThemeKind::Light, SIZE);
+    let mut h = with_store(&h, ThemeKind::Light, SIZE, |st| {
+        let [check, member] = ["Check availability", "Member"].map(|name| st.by_uuid(Uuid::parse(&made[name]).unwrap()).unwrap());
+        for o in [check, member] {
+            st.set(o, u::named_element::NAME, Value::Str("".into())).unwrap();
+        }
+    });
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    let line = run(&mut h, "uml.include.add", json!({ "including": made["Reserve a book"], "included": made["Check availability"] }));
+    run(&mut h, "uml.association.add", json!({ "from": made["Member"], "to": made["Reserve a book"] }));
+    select(&mut h, &[&line]);
+    assert_eq!(called(&h, INCLUDED), "Included use case: Commerce platform › Services › Unnamed");
+    assert_eq!(called(&h, SAID), "Reserve a book uses the behaviour of Unnamed.");
+    select(&mut h, &[&made["Reserve a book"]]);
+    let services = "Commerce platform › Services";
+    assert_eq!(rows(&h), [format!("Unnamed · Association · {services}"), format!("Unnamed · Include · {services}")]);
 }
 
 fn rows(h: &Window) -> Vec<String> {

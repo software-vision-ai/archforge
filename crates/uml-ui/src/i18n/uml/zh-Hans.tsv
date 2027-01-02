@@ -497,6 +497,7 @@ str		operation	操作
 str		constraint	约束
 str		element	元素
 str		itself	自身
+str	use case	itself	自身
 str		inside it	在其内部
 str		owns none	不拥有
 str		{kind} {name} already holds that name	{kind} {name} 已使用该名称

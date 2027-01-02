@@ -1,6 +1,6 @@
 use archforge_mof::{Obj, Store};
 use archforge_shell_api::cx::CtxRef;
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
 use archforge_shell_api::notation_ui::Detail;
 use archforge_shell_api::panels::PATH_SEP;
 use archforge_uml::inclusions::{self, Choice, Kept, Problem};
@@ -40,11 +40,13 @@ impl Kind for Including {
         };
         let choice = Choice::of(store, kept, Some(i));
         let in_short = |problem: Problem| match problem {
-            Problem::Itself => tr("itself"),
+            Problem::Itself => tr_ctx("use case", "itself"),
             Problem::Again(_) => again.clone(),
             Problem::Circle(_) => tr("would create a cycle"),
         };
-        archforge_uml::use_cases::all(store).into_iter().map(|goal| (goal, choice.problem(goal).map(in_short))).collect()
+        let written = self.ends(store, i).filter(|ends| ends.get(1 - side) == Some(&across)).and_then(|ends| ends.get(side).copied());
+        let why = |goal: Obj| choice.problem(goal).filter(|_| Some(goal) != written).map(in_short);
+        archforge_uml::use_cases::all(store).into_iter().map(|goal| (goal, why(goal))).collect()
     }
 
     fn refused(&self, cx: &CtxRef, i: Obj, [including, included]: [Obj; 2]) -> Option<String> {

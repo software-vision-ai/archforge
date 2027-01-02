@@ -497,6 +497,7 @@ str		operation	operação
 str		constraint	restrição
 str		element	elemento
 str		itself	ele próprio
+str	use case	itself	ele próprio
 str		inside it	dentro dele
 str		owns none	não possui nenhum
 str		{kind} {name} already holds that name	{kind} {name} já tem esse nome

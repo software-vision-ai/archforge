@@ -496,6 +496,7 @@ str		operation	operation
 str		constraint	constraint
 str		element	element
 str		itself	itself
+str	use case	itself	itself
 str		inside it	inside it
 str		owns none	owns none
 str		{kind} {name} already holds that name	{kind} {name} already holds that name

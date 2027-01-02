@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::explorer::fresh_name;
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
 use archforge_shell_api::kinds::OwnerFace;
 use archforge_shell_api::notation_ui::{Detail, Inside, NotationUi, Row, Subject, Tree};
 use archforge_shell_api::owner_names::{Offer, OwnerNames};
@@ -52,7 +52,7 @@ pub(crate) fn owner_rows(uis: &[&'static dyn NotationUi], store: &Store, owners:
 
 fn in_short(problem: OwnerProblem) -> String {
     match problem {
-        OwnerProblem::Itself => tr("itself"),
+        OwnerProblem::Itself => tr_ctx("use case", "itself"),
         OwnerProblem::Inside => tr("inside it"),
         OwnerProblem::NameTaken(_) => tr("name taken"),
         OwnerProblem::BuiltIn => tr("built-in type"),

@@ -4,7 +4,8 @@ use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid, name_key};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, language, tr, tr_ctx};
-use archforge_shell_api::notation_ui::{NotationUi, label};
+use archforge_shell_api::notation_ui::NotationUi;
+use archforge_shell_api::owner_names::Step;
 use archforge_shell_api::panels::{self, PAD, PATH_SEP, ROW, control_cx, focus_ring, section_cx, select_element_cx};
 use archforge_shell_api::widgets::row_name;
 use archforge_uml::{inclusions, nary};
@@ -55,10 +56,11 @@ struct Line {
 
 fn line(uis: &[&'static dyn NotationUi], store: &Store, o: Obj, l: Obj) -> Option<Line> {
     let (id, called, class) = (store.uuid(l).ok()?, archforge_core::name_of(store, l), store.class_of(l).ok()?);
+    let name_of = |x: Obj| Step::read(uis, store, x, None).name;
     if class == archforge_uml::INCLUDE {
         let (including, included) = inclusions::ends(store, l);
         let (word, other) = if including == Some(o) { (tr_ctx("relationship row", "Include"), included?) } else { (tr("Included by"), including?) };
-        let (name, place) = (label(uis, store, other), owner_path(store, other));
+        let (name, place) = (name_of(other), owner_path(store, other));
         return Some(Line { id, called, list: INCLUDES, word, icon: &icons::INCLUDE, name, place });
     }
     if !archforge_uml::is_association(class) {
@@ -67,7 +69,7 @@ fn line(uis: &[&'static dyn NotationUi], store: &Store, o: Obj, l: Obj) -> Optio
     let mut others: Vec<Obj> = nary::ends(store, l).into_iter().filter_map(|end| nary::end_type(store, end)).filter(|end| *end != o).collect();
     others.dedup();
     let other = others.first().copied().unwrap_or(o);
-    let name = if others.is_empty() { label(uis, store, o) } else { others.iter().map(|x| label(uis, store, *x)).collect::<Vec<_>>().join(", ") };
+    let name = if others.is_empty() { name_of(o) } else { others.iter().map(|x| name_of(*x)).collect::<Vec<_>>().join(", ") };
     let (word, icon, place) = (tr("Association"), face(store, other).icon, owner_path(store, other));
     Some(Line { id, called, list: ASSOCIATIONS, word, icon, name, place })
 }
