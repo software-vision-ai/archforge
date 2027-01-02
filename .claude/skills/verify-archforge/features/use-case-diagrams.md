@@ -374,7 +374,7 @@ that own use cases and offer them.
   aside that would hide an include between two others, where there is room. An include runs over a system boundary,
   between two use cases in it and out of it, and the boundary is empty canvas to it: one let go there makes nothing. A
   structure diagram refuses an include.
-- UC-31: the use case to include chosen by keyboard (AR-978). With Include in hand and one use case of the diagram
+- UC-39: the use case to include chosen by keyboard (AR-978). With Include in hand and one use case of the diagram
   selected, Enter on the canvas or on the Relationship tool's button opens "Include a use case", with "From" and the name
   of the use case selected. Under "Choose the included goal" it lists the other use cases of the diagram by name, each
   with its owner; those included already and those that would create a cycle stand last with the reason and cannot be
@@ -383,7 +383,9 @@ that own use cases and offer them.
   the keyboard back to the canvas or the button. Without another use case on the diagram a sentence says what to do.
   The choice is a use case, whatever an agent changes above it. When it goes, the dialog says so and waits; when the
   including one or the diagram goes, the dialog closes and the canvas says that nothing was included. With any other
-  tool, or with no or several use cases selected, Enter does what it did.
+  tool, or with no or several use cases selected, Enter does what it did. The Enter that keeps a name
+  typed after F2, or that ends a filter, does only that, and the next one opens the dialog. While the tool's menu is open,
+  or in the middle of a drag, Enter opens nothing.
 - UC-37: a system boundary placed by the System boundary tool (AR-974), after Use case in the toolbar. Its chevron opens
   Existing system, New class and New component; the three are in the Model menu too. The tool keeps the choice, also on
   another diagram and after undo, shows its icon and says it in its name, "System boundary: New class". Escape before the
@@ -855,7 +857,7 @@ package.
     into it: its includes come with it.
   - Two lines between the same two classes, and two between the same two entities, all curved: each keeps its mark.
 
-- The use case to include by keyboard (UC-31), with the diagram `Goals` of UC-36 and nothing in hand:
+- The use case to include by keyboard (UC-39), with the diagram `Goals` of UC-36 and nothing in hand:
   - By keys alone: Tab to the row of `Reserve a book` in Models and Space, Tab to `workspace.tools.relationship`, Enter
     takes the tool, Enter again opens the dialog, and `workspace.choose-target.search` has the keyboard.
     The rows `.choose-target.row.<n>` give each name with its owner. Press Down, type `shelf`, press Enter: one row of
@@ -863,6 +865,10 @@ package.
   - Open it again by Enter on the canvas. Ctrl+Z, Delete, V, N, Ctrl+A and Ctrl+D change neither the model nor the tool.
     Escape: the dialog is gone, the tool is still in hand and nothing was made. The same with `.cancel`, and from the
     tool's button, which has the keyboard again.
+  - With Include in hand and `Reserve a book` selected, press F2, type `Reserve an e-book` and press Enter once: the name
+    is kept and no dialog opens. The next Enter opens it, "From Reserve an e-book". Escape, Ctrl+Z, then the same
+    with the name left as it is. Open `workspace.tools.relationship-kinds` and press Enter: the menu stays and no dialog
+    opens. F2, a name and Escape: the old name stays and the tool is put away.
   - `$V exec uml.include.add` from `Reserve a book` to `Check availability` and from `Look up a shelf` to `Reserve a
     book`: both stand last, "included already" and "would create a cycle". Reach each: `.confirm` is off with that reason,
     and Enter does nothing.
