@@ -527,6 +527,39 @@ fn while_the_project_is_busy_nothing_is_picked_and_the_picker_says_why() {
 }
 
 #[test]
+fn the_menus_and_their_shortcuts_rest_behind_the_picker() {
+    const ROWS: [&str; 10] = [
+        "model.actor",
+        "model.use-case",
+        "model.system-boundary.existing",
+        "model.system-boundary.new-class",
+        "model.relate.association",
+        "view.find",
+        "view.chat",
+        "view.models",
+        "view.whole",
+        "file.save",
+    ];
+    let (mut h, _, d) = systems(ThemeKind::Light);
+    let host = std::sync::Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    h.run();
+    let on = |h: &Window| ROWS.into_iter().filter(|row| available(h.state(), row)).collect::<Vec<_>>();
+    assert_eq!(on(&h), ROWS);
+    open_picker(&mut h);
+    assert_eq!(on(&h), Vec::<&str>::new(), "nothing is done behind the picker");
+    let (shown, state) = (painted(&h), h.state().state.clone());
+    for row in ROWS {
+        let Some(keys) = archforge_ui_egui::actions::keys(row) else { continue };
+        key(&mut h, keys.key, keys.modifiers);
+        assert!(is_open(&h) && has_keyboard(&h, SEARCH) && painted(&h) == shown, "{row}: {:?}", painted(&h));
+    }
+    assert!(h.state().state == state && host.saves.lock().unwrap().is_empty() && read(&mut h, &d).is_empty());
+    tap(&mut h, Key::Escape);
+    assert_eq!(on(&h), ROWS, "and all of it again once it is closed");
+}
+
+#[test]
 fn an_older_version_sets_the_picker_aside_until_current_work_is_back() {
     let (mut h, made, d) = systems(ThemeKind::Light);
     let host = std::sync::Arc::new(SavingHost::default());
