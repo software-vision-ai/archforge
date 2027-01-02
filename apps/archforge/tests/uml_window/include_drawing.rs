@@ -39,12 +39,12 @@ pub(super) fn include(h: &mut Window, from: &str, to: &str) {
     drag(h, from, to);
 }
 
-fn button(h: &mut Window, pos: Pos2, pressed: bool) {
+pub(super) fn button(h: &mut Window, pos: Pos2, pressed: bool) {
     h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
     h.run();
 }
 
-fn drag_begun(h: &mut Window, from: Pos2, to: Pos2) {
+pub(super) fn drag_begun(h: &mut Window, from: Pos2, to: Pos2) {
     h.event(Event::PointerMoved(from));
     button(h, from, true);
     h.event(Event::PointerMoved(to));

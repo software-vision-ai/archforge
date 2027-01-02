@@ -76,7 +76,7 @@ impl Choice for Included {
 }
 
 pub(crate) fn open(cx: &mut Ctx, d: Obj) -> bool {
-    let drawing = cx.canvas.tool == Tool::Connect(TOOL) && cx.canvas.gesture.is_none() && !cx.looking_only;
+    let drawing = cx.canvas.tool == Tool::Connect(TOOL) && cx.canvas.gesture.is_none();
     if !drawing || On::UseCases.chosen(cx.notation_states) != Relate::Include {
         return false;
     }

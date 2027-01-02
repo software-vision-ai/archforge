@@ -3,11 +3,11 @@ use super::actor_properties::{ENDS_AS_IT_WAS, begin_hold, end_hold, focus, outli
 use super::actors::{agent, row};
 use super::choose_system::reached_in;
 use super::effective::cut_short;
-use super::include_drawing::{a_thousand, include, take_include};
+use super::include_drawing::{a_thousand, button, drag_begun, include, take_include};
 use super::include_lines::{included, includes, reserving};
 use super::new_actor::{as_before, rows_under, value};
 use super::new_diagram::keyboard;
-use super::participation_lines::{KINDS, LONG, Lending, arm, edges, text};
+use super::participation_lines::{KINDS, LONG, Lending, arm, edges, on, text};
 use super::participation_properties::{called, has_keyboard, off, there};
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, doc, run, select, slowest, tap, typed, undo, with_store};
@@ -630,6 +630,41 @@ fn enter_opens_nothing_while_the_menu_of_kinds_is_open() {
             assert!(is_open(&h), "{at}: and the next Enter opens the dialog");
         }
     });
+}
+
+#[test]
+fn enter_opens_nothing_in_the_middle_of_a_drag() {
+    in_both_appearances(|theme| {
+        let Lending { mut h, made, nodes, .. } = reserving(theme, SIZE);
+        ready(&mut h, &made["Reserve a book"]);
+        let (from, to) = (on(&h, &nodes["Reserve a book"]), on(&h, &nodes["Look up a shelf"]));
+        drag_begun(&mut h, from, to);
+        assert_eq!(selected(&h), [made["Reserve a book"].clone()], "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert!(!is_open(&h) && h.state().canvas.gesture.is_some(), "{theme:?}: the drag goes on");
+        button(&mut h, to, false);
+        on_the_canvas_with(&h, &the_include(&h), &format!("{theme:?}"));
+    });
+}
+
+#[test]
+fn enter_opens_nothing_on_an_older_version() {
+    let Lending { mut h, made, d, .. } = reserving(ThemeKind::Light, SIZE);
+    let host = std::sync::Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    ready(&mut h, &made["Reserve a book"]);
+    let earlier = rows_now(&h);
+    start_viewing(&mut h, "c1");
+    answer_read(&mut h, &host, Ok(earlier));
+    open(&mut h, &d);
+    take_include(&mut h);
+    press(&mut h, TOOL);
+    select(&mut h, &[&made["Reserve a book"]]);
+    for from in [None, Some(TOOL)] {
+        from.into_iter().for_each(|button| focus(&mut h, button));
+        tap(&mut h, Key::Enter);
+        assert_eq!((is_open(&h), h.state().canvas.tool, selected(&h).len()), (false, Tool::Select, 1), "{from:?}");
+    }
 }
 
 #[test]
