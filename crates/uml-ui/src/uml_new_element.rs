@@ -1,5 +1,5 @@
-use archforge_diagram::Notation;
-use archforge_engine::{EngineError, Reason, Revision};
+use archforge_diagram::{Notation, ProjectView, Rect as Figure};
+use archforge_engine::{EngineError, Reason, Session};
 use archforge_mof::{ClassId, Obj, Store, Uuid};
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::Ctx;
@@ -15,10 +15,11 @@ use egui::{Event, ImeEvent, Key, Modifiers, Rect, Sense, pos2, vec2};
 use serde_json::json;
 
 use crate::uml_classifier::Classifier;
+use crate::uml_new_subject::{NewSubject, SUBJECT};
 use crate::uml_panel::{OwnerList, OwnerRow, owner_select, package_rows};
 use crate::uml_state::{menus, uml_mut};
 use crate::ux::{self, Palette, types};
-use crate::{uml_actors, uml_components, uml_use_cases};
+use crate::{uml_actors, uml_components, uml_new_subject, uml_use_cases};
 
 pub(crate) const ACTOR: &str = "actor";
 pub(crate) const USE_CASE: &str = "use-case";
@@ -241,6 +242,7 @@ pub struct NewElement {
     name: Name,
     owner: Owner,
     owners: OwnerList,
+    subject: Option<NewSubject>,
     refused: Option<Refused>,
     menu: MenuKept,
     was_aside: bool,
@@ -251,7 +253,11 @@ impl NewElement {
         self.was_aside = true;
     }
 
-    fn follow(&mut self, uis: &[&'static dyn NotationUi], store: &Store, token: Revision, ctx: &egui::Context) {
+    fn follow(&mut self, uis: &[&'static dyn NotationUi], session: &Session<Store, ProjectView>, diagram: Obj, ctx: &egui::Context) {
+        let (store, token) = (session.doc(), session.token());
+        if let Some(subject) = &mut self.subject {
+            subject.follow(uis, store, session.view(), diagram, self.at, token);
+        }
         self.owners.follow(token, || (self.kind.owners)(uis, store));
         let Owner::Chosen(chosen) = &mut self.owner else { return };
         let Some((owner, row)) = store.by_uuid(chosen.id).zip(self.owners.row(chosen.id)) else {
@@ -324,6 +330,7 @@ pub(crate) fn open(cx: &mut Ctx, makes: &str, d: Obj, at: (f64, f64)) {
         name: Name::Suggested((kind.free_name)(store, package).unwrap_or_default()),
         owner: Owner::Chosen(owner),
         owners,
+        subject: (kind.class == archforge_uml::USE_CASE).then(NewSubject::default),
         refused: None,
         menu: MenuKept::default(),
         was_aside: false,
@@ -342,9 +349,14 @@ fn create(cx: &mut Ctx, form: &NewElement, owner: Uuid) -> Result<(), EngineErro
         let element = b.execute(kind.add, &json!({ kind.held_in: owner.to_string(), "name": form.name.text() }))?;
         let id = element.get("id").and_then(|i| i.as_str()).unwrap_or_default();
         made = Uuid::parse(id);
+        if let Some(subject) = form.subject.as_ref().and_then(NewSubject::subject) {
+            b.execute("uml.use-case.subject.add", &json!({ "use_case": id, "subject": subject.to_string() }))?;
+        }
         let here = made.and_then(|id| b.doc().by_uuid(id)).zip(b.doc().by_uuid(form.diagram));
         let (width, height) = here.map_or(kind.size, |(element, d)| archforge_uml::UmlNotation.new_size(b.doc(), element, d));
-        let (x, y) = ((form.at.0 - width / 2.0).round(), (form.at.1 - height / 2.0).round());
+        let figure = Figure::new(form.at.0 - width / 2.0, form.at.1 - height / 2.0, width, height);
+        let whole = Figure { x: figure.x.round(), y: figure.y.round(), ..figure };
+        let Figure { x, y, .. } = form.subject.as_ref().map_or(whole, |subject| subject.settled(figure));
         let place = json!({ "diagram": form.diagram.to_string(), "element": id, "x": x, "y": y, "width": width, "height": height });
         b.execute("diagram.place", &place).map(|_| ())
     })?;
@@ -372,7 +384,7 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
         ui.ctx().request_repaint();
         return;
     };
-    form.follow(cx.notation_uis, store, session.token(), ui.ctx());
+    form.follow(cx.notation_uis, session, diagram, ui.ctx());
     let window = ui.ctx().content_rect();
     let p = *p;
     let (title, line) = (title(), line(store, diagram));
@@ -457,19 +469,22 @@ fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, head: (&str,
         let drawn = set((room / set(1).size().y.max(1.0)).floor().max(1.0) as usize);
         Said { id, words, drawn }
     });
-    let size = vec2(width, HEIGHT + said.as_ref().map_or(0.0, Said::height));
+    let height = HEIGHT + said.as_ref().map_or(0.0, Said::height);
+    let stands = form.subject.as_ref().map(|subject| subject.said(ui, p, inner, window.height() - 32.0 - height));
+    let size = vec2(width, height + stands.as_ref().map_or(0.0, uml_new_subject::Said::height));
     let card = dialog::frame(ui, p, ids.form, window, size, head.0, head.1);
     let left = card.left() + SIDE;
 
-    let list = cx.panels.menu == Some(menus::NEW_ELEMENT_OWNER);
-    let stops: Vec<egui::Id> =
-        [ids.name, ids.owner, ids.create, ids.cancel].into_iter().filter(|id| *id != ids.create || held.is_none()).map(egui_id).collect();
+    let lists = [(menus::NEW_ELEMENT_OWNER, ids.owner), (menus::NEW_USE_CASE_SUBJECT, SUBJECT)];
+    let list = lists.into_iter().find(|(menu, _)| cx.panels.menu == Some(*menu)).map(|(_, id)| id);
+    let stops = [(ids.name, true), (ids.owner, true), (SUBJECT, form.subject.is_some()), (ids.create, held.is_none()), (ids.cancel, true)];
+    let stops: Vec<egui::Id> = stops.into_iter().filter(|(_, there)| *there).map(|(id, _)| egui_id(id)).collect();
     let on_stop = |ui: &egui::Ui| ui.memory(|m| m.focused()).filter(|id| stops.contains(id));
     let mut keyboard = on_stop(ui).unwrap_or(egui_id(ids.name));
     let taken_away = on_stop(ui).is_none() && ui.memory(|m| stops.iter().any(|id| m.had_focus_last_frame(*id)));
     if own {
-        if list {
-            keyboard = egui_id(ids.owner);
+        if let Some(list) = list {
+            keyboard = egui_id(list);
             dialog::hold_keyboard(ui, keyboard);
         } else {
             dialog::walk(ui, &stops);
@@ -505,9 +520,12 @@ fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, head: (&str,
     };
     let field = owner_select(cx, ui, p, pos2(left, owner_at), inner, ids.owner, &owner(), &path, word, menus::NEW_ELEMENT_OWNER);
     below = field.bottom();
+    let mut subject_at = owner_at + OWNER_BELOW_NAME;
     if let Some(said) = of_owner {
+        subject_at += said.height();
         said.draw(cx, ui, p, pos2(left, below));
     }
+    let subject_field = form.subject.as_ref().zip(stands).map(|(subject, stands)| subject.draw(cx, ui, p, pos2(left, subject_at), inner, stands));
 
     let wide = |label: &str| (ux::galley(ui.painter(), label, types::UI, p.text, None).size().x + 20.0).ceil();
     let (create_word, cancel_word) = (tr("Create"), tr("Cancel"));
@@ -532,7 +550,14 @@ fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, head: (&str,
         }
     }
 
-    let escape = own && !list && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    if let Some((subject, field)) = form.subject.as_mut().zip(subject_field) {
+        if list == Some(SUBJECT) {
+            keyboard = egui_id(SUBJECT);
+        }
+        subject.menu(cx, ui, p, field);
+    }
+
+    let escape = own && list.is_none() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
     if escape || cancelled.clicked() {
         return false;
     }

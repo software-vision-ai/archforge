@@ -8,6 +8,7 @@ use super::actors_at_random::{self, Actor, Figure, Plain};
 use super::beside_an_agent::{Did, Numbers, Seed};
 use super::new_actor::{closed, restored, rows_under, value};
 use super::new_diagram::keyboard;
+use super::new_use_case_subject::SUBJECT;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at, doc, library, run, tap, typed};
 use super::*;
@@ -29,9 +30,10 @@ enum Stop {
     Owner,
     Create,
     Cancel,
+    Subject,
 }
 
-use Stop::{Cancel, Create, Name as NameField, Owner as OwnerField};
+use Stop::{Cancel, Create, Name as NameField, Owner as OwnerField, Subject as SubjectField};
 
 struct Kind {
     plain: actors_at_random::Kind,
@@ -53,7 +55,12 @@ struct Kind {
 
 impl Kind {
     fn id(&self, stop: Stop) -> &'static str {
-        self.ids[stop as usize]
+        self.ids.get(stop as usize).copied().unwrap_or(SUBJECT)
+    }
+
+    fn stops(&self) -> Vec<Stop> {
+        let subject = self.of_goals().then_some(SubjectField);
+        [NameField, OwnerField].into_iter().chain(subject).chain([Create, Cancel]).collect()
     }
 
     fn of_goals(&self) -> bool {
@@ -539,6 +546,7 @@ impl Walk {
             (NameField, Key::Enter) => self.creates("created by Enter", |h| tap(h, Key::Enter)),
             (NameField, _) => self.gives_a_name(),
             (OwnerField, _) => self.opens_the_list("the list opened by key", |h| tap(h, key)),
+            (SubjectField, _) => self.tabs(Modifiers::NONE),
             (Create, _) => self.creates("created by a key on Create", |h| tap(h, key)),
             _ => self.cancels("cancelled by a key on Cancel", |h| tap(h, key)),
         }
@@ -546,7 +554,7 @@ impl Walk {
 
     fn tabs(&mut self, modifiers: Modifiers) {
         self.does(format!("person: Tab, {modifiers:?}"));
-        let stops: Vec<Stop> = [NameField, OwnerField, Create, Cancel].into_iter().filter(|stop| *stop != Create || self.held.is_none()).collect();
+        let stops: Vec<Stop> = self.k.stops().into_iter().filter(|stop| *stop != Create || self.held.is_none()).collect();
         let from = stops.iter().position(|stop| *stop == self.form().keyboard).unwrap();
         let by = if modifiers.shift { stops.len() - 1 } else { 1 };
         key(&mut self.h, Key::Tab, modifiers);
@@ -993,7 +1001,7 @@ impl Walk {
     fn the_keyboard_stays_in_the_form(&mut self) {
         let Some(form) = &self.form else { return };
         let on = keyboard(&self.h);
-        let stops = if form.list.is_some() { vec![OwnerField] } else { vec![NameField, OwnerField, Create, Cancel] };
+        let stops = if form.list.is_some() { vec![OwnerField] } else { self.k.stops() };
         let to = stops.into_iter().find(|stop| on.as_deref() == Some(self.k.id(*stop))).unwrap_or_else(|| panic!("the keyboard is on {on:?}"));
         self.keyboard_on(to);
     }

@@ -598,6 +598,13 @@ fn relationship_said(reason: &Reason) -> Option<String> {
             let other = shared.other.as_deref().unwrap_or_default();
             fmt(&said, &[("goal", &shared.goal), ("other", other), ("subject", &shared.subject)])
         }
+        Reason::SubjectDepicted(depicted) => {
+            let (names, omitted) = (crate::uml_sets::and_list(&depicted.diagrams), depicted.omitted as u64);
+            let others = || trn("{names} and {n} other diagram", "{names} and {n} other diagrams", omitted);
+            let on = if omitted == 0 { names } else { fmt(&others(), &[("names", &depicted.diagrams.join(", ")), ("n", &omitted.to_string())]) };
+            let said = tr("{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.");
+            fmt(&said, &[("goal", &depicted.goal), ("subject", &depicted.subject), ("diagrams", &on)])
+        }
         Reason::Itself { relationship: "include", .. } => tr("A use case cannot include itself"),
         Reason::Inclusion(rule) => inclusion_said(rule),
         Reason::WrongEnd { relationship: "realization", end: archforge_engine::End::Source, .. } => tr("Only a class implements an interface"),

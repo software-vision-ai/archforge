@@ -275,7 +275,9 @@ pub fn section_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, tit
     if let Some((id, hint)) = add {
         let b = Rect::from_min_size(pos2(r.right() - PAD - 28.0, y + 11.0), vec2(28.0, 28.0));
         ux::icon_in(paint, Rect::from_center_size(b.center(), Vec2::splat(16.0)), &icons::PLUS, p.text_secondary);
-        if control_cx(cx, ui, id, "button", b, true).on_hover_text(tr(hint)).clicked() {
+        let resp = control_cx(cx, ui, id, "button", b, true).on_hover_text(tr(hint));
+        focus_ring(paint, p, b, 6.0, &resp);
+        if resp.clicked() {
             return None;
         }
     }

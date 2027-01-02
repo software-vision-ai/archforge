@@ -1593,6 +1593,7 @@ impl NotationUi for UmlUi {
         crate::uml_move_use_case::draw(cx, ui, p);
         crate::uml_choose::draw(cx, ui, p);
         crate::uml_include_cycle::draw(cx, ui, p);
+        crate::uml_subject_depicted::draw(cx, ui, p);
     }
 }
 

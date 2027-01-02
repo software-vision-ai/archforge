@@ -629,6 +629,14 @@ str		New use case	Neuer Anwendungsfall
 str		Choose an owner	Besitzer wählen
 str		{name} was removed. Choose another owner.	{name} wurde entfernt. Wählen Sie einen anderen Besitzer.
 str		The diagram was removed, so no use case was made.	Das Diagramm wurde entfernt, daher wurde kein Anwendungsfall angelegt.
+str		Subject	Subjekt
+str		No subject	Kein Subjekt
+str		the goal is in a system	Anwendungsfall liegt in einem System
+str		the goal is in another system	Anwendungsfall liegt in anderem System
+str		The goal will be placed inside {name}.	Der Anwendungsfall wird innerhalb von {name} platziert.
+str		The goal will be placed outside the boundaries.	Der Anwendungsfall wird außerhalb der Systemgrenzen platziert.
+str		{name} is no longer the system around this place.	{name} ist nicht mehr das System um diese Stelle.
+str		{name} was removed.	{name} wurde entfernt.
 str		System boundary	Systemgrenze
 str		System boundary: {choice}	Systemgrenze: {choice}
 str		System boundary choices	Auswahl für Systemgrenze
@@ -645,6 +653,13 @@ str		Choose Existing system to place it.	Wählen Sie Vorhandenes System, um dies
 str		The diagram was removed, so no class was made.	Das Diagramm wurde entfernt, daher wurde keine Klasse angelegt.
 str		The diagram was removed, so no component was made.	Das Diagramm wurde entfernt, daher wurde keine Komponente angelegt.
 str		The diagram was removed, so no system was placed.	Das Diagramm wurde entfernt, daher wurde kein System platziert.
+str		Select a class or component that offers {name}.	Klasse oder Komponente, die {name} anbietet.
+str		The model has no class and no component yet. Add one in Models first.	Das Modell hat noch keine Klasse und keine Komponente. Fügen Sie zuerst eine in Modelle hinzu.
+str		The use case was removed, so no subject was added.	Der Anwendungsfall wurde entfernt, daher wurde kein Subjekt hinzugefügt.
+str		a subject already	bereits Subjekt
+str		offers an associated use case	bietet assoziierten Anwendungsfall an
+str		the use case is associated with itself	Anwendungsfall ist mit sich selbst assoziiert
+str		offers no use cases	bietet keine Anwendungsfälle an
 str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…
@@ -743,6 +758,12 @@ str		Drop this end on another use case	Dieses Ende auf einem anderen Anwendungsf
 str		Drop this end on another actor	Dieses Ende auf einem anderen Akteur loslassen
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} und {other} sind assoziiert oder wären es, und {subject} wäre ein Subjekt von beiden. UML erlaubt assoziierten Anwendungsfällen kein gemeinsames Subjekt.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} ist mit sich selbst assoziiert oder wäre es, und {subject} wäre sein Subjekt. UML erlaubt assoziierten Anwendungsfällen kein gemeinsames Subjekt.
+str		{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.	{goal} ist innerhalb von {subject} gezeichnet, hier: {diagrams}. Verschieben Sie den Anwendungsfall dort zuerst aus der Systemgrenze, oder entfernen Sie ihn aus dem Diagramm.
+plural		{names} and {n} other diagram	{names} und {n} weiteres Diagramm|{names} und {n} weitere Diagramme
+str		This subject cannot be removed yet	Dieses Subjekt kann noch nicht entfernt werden
+plural		{goal} is drawn inside {subject} on {n} diagram.	{goal} ist in {n} Diagramm innerhalb von {subject} gezeichnet.|{goal} ist in {n} Diagrammen innerhalb von {subject} gezeichnet.
+str		Move the use case out of the boundary there, or remove it from the diagram. Then remove the subject. Nothing was changed.	Verschieben Sie den Anwendungsfall dort aus der Systemgrenze, oder entfernen Sie ihn aus dem Diagramm. Entfernen Sie dann das Subjekt. Es wurde nichts geändert.
+str		No diagram draws the use case inside that system any more. Nothing was changed.	Kein Diagramm zeichnet den Anwendungsfall mehr innerhalb dieses Systems. Es wurde nichts geändert.
 str		A use case cannot include itself	Ein Anwendungsfall kann sich nicht selbst inkludieren
 str		{including} includes {included} already	{including} inkludiert {included} bereits
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} inkludiert {including} bereits. Ein Anwendungsfall kann sich nicht selbst inkludieren, auch nicht über einen anderen Anwendungsfall.
@@ -1142,7 +1163,9 @@ str		+ {n} more values	+ {n} weitere Werte
 str		None yet. Add the classifiers it is an instance of with +.	Noch keine. Mit + die Klassifikatoren hinzufügen, deren Instanz es ist.
 str		Instances · {n}	Instanzen · {n}
 str		Subjects · {n}	Subjekte · {n}
-str		No system offers this use case yet. Its subjects are the classes and components that offer it.	Noch bietet kein System diesen Anwendungsfall an. Seine Subjekte sind die Klassen und Komponenten, die ihn anbieten.
+str		No system offers this use case yet. Add the classes and components that offer it with +.	Noch bietet kein System diesen Anwendungsfall an. Fügen Sie die Klassen und Komponenten, die ihn anbieten, mit + hinzu.
+str		Add subject	Subjekt hinzufügen
+str		Remove subject	Subjekt entfernen
 str		Owned use cases	Eigene Anwendungsfälle
 str		No owned use cases	Keine eigenen Anwendungsfälle
 str		Use cases offered	Angebotene Anwendungsfälle

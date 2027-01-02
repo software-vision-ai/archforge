@@ -380,6 +380,8 @@ fn properties_shows_the_owner_and_the_subjects_of_a_use_case() {
         tap(&mut h, Key::Tab);
         assert!(has_keyboard(&h, OWNER), "{theme:?}");
         tap(&mut h, Key::Tab);
+        assert!(has_keyboard(&h, &format!("{SUBJECT}.add")), "{theme:?}");
+        tap(&mut h, Key::Tab);
         assert!(has_keyboard(&h, &format!("{SUBJECT}.{}", made["Shop.Desk"])), "{theme:?}");
         tap(&mut h, Key::Enter);
         assert_eq!(selection(&h), [at(doc(&h), &made["Shop.Desk"])], "{theme:?}: by the keyboard");
@@ -599,7 +601,7 @@ fn a_use_case_is_whole_in_every_language() {
         select(&mut h, &[&lend]);
         write(&mut h, NAME, "renew a loan");
         let taken = fmt(&tr("There is {what} named {name} already."), &[("what", &tr_ctx("refusal", "a use case")), ("name", "Renew a loan")]);
-        let none = tr("No system offers this use case yet. Its subjects are the classes and components that offer it.");
+        let none = tr("No system offers this use case yet. Add the classes and components that offer it with +.");
         let words = [tr("Name"), tr("Owner"), tr("Description"), fmt(&tr("Subjects · {n}"), &[("n", "0")]), none.clone(), taken.clone()];
         assert!(kind_line(&h, "Commerce platform › Services › Kinds"), "{}: {:?}", lang.code, painted(&h));
         let (shown, cut) = (painted(&h).concat().replace(char::is_whitespace, ""), cut_short(&h));

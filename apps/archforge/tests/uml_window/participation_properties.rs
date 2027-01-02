@@ -635,7 +635,7 @@ fn an_actor_and_a_use_case_list_their_associations() {
             [format!("Librarian · Association · {services}"), format!("Member · Association · borrows · {services}")],
             "{theme:?}"
         );
-        focus(&mut h, "workspace.properties.use-case.owner");
+        focus(&mut h, "workspace.properties.use-case.subject.add");
         tap(&mut h, Key::Tab);
         assert!(has_keyboard(&h, &row("lends")) && outlined(&h, &row("lends")), "{theme:?}");
         tap(&mut h, Key::Enter);

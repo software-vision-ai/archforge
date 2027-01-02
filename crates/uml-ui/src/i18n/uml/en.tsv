@@ -628,6 +628,14 @@ str		New use case	New use case
 str		Choose an owner	Choose an owner
 str		{name} was removed. Choose another owner.	{name} was removed. Choose another owner.
 str		The diagram was removed, so no use case was made.	The diagram was removed, so no use case was made.
+str		Subject	Subject
+str		No subject	No subject
+str		the goal is in a system	the goal is in a system
+str		the goal is in another system	the goal is in another system
+str		The goal will be placed inside {name}.	The goal will be placed inside {name}.
+str		The goal will be placed outside the boundaries.	The goal will be placed outside the boundaries.
+str		{name} is no longer the system around this place.	{name} is no longer the system around this place.
+str		{name} was removed.	{name} was removed.
 str		System boundary	System boundary
 str		System boundary: {choice}	System boundary: {choice}
 str		System boundary choices	System boundary choices
@@ -644,6 +652,13 @@ str		Choose Existing system to place it.	Choose Existing system to place it.
 str		The diagram was removed, so no class was made.	The diagram was removed, so no class was made.
 str		The diagram was removed, so no component was made.	The diagram was removed, so no component was made.
 str		The diagram was removed, so no system was placed.	The diagram was removed, so no system was placed.
+str		Select a class or component that offers {name}.	Select a class or component that offers {name}.
+str		The model has no class and no component yet. Add one in Models first.	The model has no class and no component yet. Add one in Models first.
+str		The use case was removed, so no subject was added.	The use case was removed, so no subject was added.
+str		a subject already	a subject already
+str		offers an associated use case	offers an associated use case
+str		the use case is associated with itself	the use case is associated with itself
+str		offers no use cases	offers no use cases
 str		Parent package	Parent package
 str		Default diagram of {package}: {diagram}	Default diagram of {package}: {diagram}
 str		Choose…	Choose…
@@ -742,6 +757,12 @@ str		Drop this end on another use case	Drop this end on another use case
 str		Drop this end on another actor	Drop this end on another actor
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.
+str		{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.	{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.
+plural		{names} and {n} other diagram	{names} and {n} other diagram|{names} and {n} other diagrams
+str		This subject cannot be removed yet	This subject cannot be removed yet
+plural		{goal} is drawn inside {subject} on {n} diagram.	{goal} is drawn inside {subject} on {n} diagram.|{goal} is drawn inside {subject} on {n} diagrams.
+str		Move the use case out of the boundary there, or remove it from the diagram. Then remove the subject. Nothing was changed.	Move the use case out of the boundary there, or remove it from the diagram. Then remove the subject. Nothing was changed.
+str		No diagram draws the use case inside that system any more. Nothing was changed.	No diagram draws the use case inside that system any more. Nothing was changed.
 str		A use case cannot include itself	A use case cannot include itself
 str		{including} includes {included} already	{including} includes {included} already
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} already includes {including}. A use case cannot include itself, even through another use case.
@@ -1141,7 +1162,9 @@ str		+ {n} more values	+ {n} more values
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Instances · {n}	Instances · {n}
 str		Subjects · {n}	Subjects · {n}
-str		No system offers this use case yet. Its subjects are the classes and components that offer it.	No system offers this use case yet. Its subjects are the classes and components that offer it.
+str		No system offers this use case yet. Add the classes and components that offer it with +.	No system offers this use case yet. Add the classes and components that offer it with +.
+str		Add subject	Add subject
+str		Remove subject	Remove subject
 str		Owned use cases	Owned use cases
 str		No owned use cases	No owned use cases
 str		Use cases offered	Use cases offered

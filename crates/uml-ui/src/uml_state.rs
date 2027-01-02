@@ -50,6 +50,7 @@ pub mod menus {
     pub const ACTOR_OWNER: MenuId = uml("actor-owner");
     pub const COMPONENT_OWNER: MenuId = uml("component-owner");
     pub const NEW_ELEMENT_OWNER: MenuId = uml("new-element-owner");
+    pub const NEW_USE_CASE_SUBJECT: MenuId = uml("new-use-case-subject");
     pub const USE_CASE_OWNER: MenuId = uml("use-case-owner");
     pub const MOVE_USE_CASE_OWNER: MenuId = uml("move-use-case-owner");
     pub const ROLE: MenuId = uml("relationship-role");
@@ -125,6 +126,7 @@ pub struct UmlState {
     pub choosing: Option<crate::uml_choose::Choosing>,
     pub move_use_case: Option<crate::uml_move_use_case::MoveUseCase>,
     pub include_cycle: Option<crate::uml_include_cycle::IncludeCycle>,
+    pub subject_depicted: Option<crate::uml_subject_depicted::SubjectDepicted>,
     pub inclusion: std::cell::RefCell<Option<crate::uml_use_case_lines::Asked>>,
     pub keyboard_back: Option<egui::Id>,
     pub goal_owners: Option<crate::uml_use_cases::Owners>,
@@ -280,6 +282,7 @@ impl NotationState for UmlState {
             self.choosing.is_some(),
             self.move_use_case.is_some(),
             self.include_cycle.is_some(),
+            self.subject_depicted.is_some(),
         ]
         .into_iter()
         .filter(|open| *open)
@@ -292,6 +295,7 @@ impl NotationState for UmlState {
             || self.choosing.is_some()
             || self.move_use_case.is_some()
             || self.include_cycle.is_some()
+            || self.subject_depicted.is_some()
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
@@ -305,6 +309,7 @@ impl NotationState for UmlState {
         self.link = None;
         self.move_use_case = None;
         self.include_cycle = None;
+        self.subject_depicted = None;
         if let Some(form) = &mut self.new_element {
             form.set_aside();
         }

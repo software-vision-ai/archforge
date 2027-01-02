@@ -28,18 +28,18 @@ pub struct Listed {
 }
 
 #[derive(Debug)]
-struct Row {
-    id: Uuid,
-    control: String,
-    name: String,
-    icon: &'static Icon,
-    word: String,
-    under: Vec<String>,
-    said: String,
+pub(crate) struct Row {
+    pub id: Uuid,
+    pub control: String,
+    pub name: String,
+    pub icon: &'static Icon,
+    pub word: String,
+    pub under: Vec<String>,
+    pub said: String,
 }
 
 impl Row {
-    fn height(&self) -> f32 {
+    pub(crate) fn height(&self) -> f32 {
         if self.under.is_empty() { ROW } else { ROW + UNDER }
     }
 }
@@ -134,7 +134,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32,
     y + 10.0
 }
 
-fn row_at(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, row: &Row) -> egui::Response {
+pub(crate) fn row_at(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, row: &Row) -> egui::Response {
     let resp = control_cx(cx, ui, &row.control, "row", at, true).accessible_name(&row.said).on_hover_text(&row.said);
     if !ui.is_rect_visible(at) {
         return resp;

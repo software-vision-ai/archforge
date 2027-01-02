@@ -629,6 +629,14 @@ str		New use case	新しいユースケース
 str		Choose an owner	所有者を選択
 str		{name} was removed. Choose another owner.	{name} は削除されました。別の所有者を選んでください。
 str		The diagram was removed, so no use case was made.	図が削除されたため、ユースケースは作成されませんでした。
+str		Subject	サブジェクト
+str		No subject	サブジェクトなし
+str		the goal is in a system	ユースケースはシステム内
+str		the goal is in another system	ユースケースは別のシステム内
+str		The goal will be placed inside {name}.	ユースケースは {name} の内側に配置されます。
+str		The goal will be placed outside the boundaries.	ユースケースは境界の外側に配置されます。
+str		{name} is no longer the system around this place.	{name} はこの場所を囲むシステムではなくなりました。
+str		{name} was removed.	{name} は削除されました。
 str		System boundary	システム境界
 str		System boundary: {choice}	システム境界: {choice}
 str		System boundary choices	システム境界の選択肢
@@ -645,6 +653,13 @@ str		Choose Existing system to place it.	配置するには「既存のシステ
 str		The diagram was removed, so no class was made.	図が削除されたため、クラスは作成されませんでした。
 str		The diagram was removed, so no component was made.	図が削除されたため、コンポーネントは作成されませんでした。
 str		The diagram was removed, so no system was placed.	図が削除されたため、システムは配置されませんでした。
+str		Select a class or component that offers {name}.	{name} を提供するクラスまたはコンポーネント。
+str		The model has no class and no component yet. Add one in Models first.	モデルにはまだクラスもコンポーネントもありません。先に「モデル」で追加してください。
+str		The use case was removed, so no subject was added.	ユースケースが削除されたため、サブジェクトは追加されませんでした。
+str		a subject already	既にサブジェクト
+str		offers an associated use case	関連するユースケースを提供
+str		the use case is associated with itself	ユースケースが自身と関連
+str		offers no use cases	ユースケースを提供しない
 str		Parent package	親パッケージ
 str		Default diagram of {package}: {diagram}	{package}の既定の図: {diagram}
 str		Choose…	選択…
@@ -743,6 +758,12 @@ str		Drop this end on another use case	この端は別のユースケースの�
 str		Drop this end on another actor	この端は別のアクターの上で離してください
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} と {other} は関連しているか、関連することになり、{subject} が両方のサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} はそれ自身と関連しているか、関連することになり、{subject} がそのサブジェクトになります。UML では、関連するユースケースは共通のサブジェクトを持てません。
+str		{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.	{goal} は {diagrams} で {subject} の内側に描かれています。先に境界の外へ移動するか、図から外してください。
+plural		{names} and {n} other diagram	{names} と他 {n} 個の図
+str		This subject cannot be removed yet	このサブジェクトはまだ外せません
+plural		{goal} is drawn inside {subject} on {n} diagram.	{goal} は {n} 個の図で {subject} の内側に描かれています。
+str		Move the use case out of the boundary there, or remove it from the diagram. Then remove the subject. Nothing was changed.	そこでユースケースを境界の外へ移動するか、図から外してください。その後でサブジェクトを外してください。何も変更されていません。
+str		No diagram draws the use case inside that system any more. Nothing was changed.	ユースケースをそのシステムの内側に描いている図はもうありません。何も変更されていません。
 str		A use case cannot include itself	ユースケースは自分自身を包含できません
 str		{including} includes {included} already	{including} はすでに {included} を包含しています
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} はすでに {including} を包含しています。ユースケースは、他のユースケースを経由しても、自分自身を包含できません。
@@ -1142,7 +1163,9 @@ str		+ {n} more values	+ 他 {n} 個の値
 str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。
 str		Instances · {n}	インスタンス · {n}
 str		Subjects · {n}	サブジェクト · {n}
-str		No system offers this use case yet. Its subjects are the classes and components that offer it.	このユースケースを提供するシステムはまだありません。サブジェクトは、これを提供するクラスとコンポーネントです。
+str		No system offers this use case yet. Add the classes and components that offer it with +.	このユースケースを提供するシステムはまだありません。これを提供するクラスとコンポーネントを + で追加してください。
+str		Add subject	サブジェクトを追加
+str		Remove subject	サブジェクトを外す
 str		Owned use cases	所有するユースケース
 str		No owned use cases	所有するユースケースはありません
 str		Use cases offered	提供するユースケース

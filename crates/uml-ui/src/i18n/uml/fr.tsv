@@ -629,6 +629,14 @@ str		New use case	Nouveau cas d’utilisation
 str		Choose an owner	Choisir un propriétaire
 str		{name} was removed. Choose another owner.	{name} a été supprimé. Choisissez un autre propriétaire.
 str		The diagram was removed, so no use case was made.	Le diagramme a été supprimé, donc aucun cas d’utilisation n’a été créé.
+str		Subject	Sujet
+str		No subject	Aucun sujet
+str		the goal is in a system	cas d’utilisation dans un système
+str		the goal is in another system	cas d’utilisation dans un autre système
+str		The goal will be placed inside {name}.	Le cas d’utilisation sera placé dans {name}.
+str		The goal will be placed outside the boundaries.	Le cas d’utilisation sera placé hors des limites.
+str		{name} is no longer the system around this place.	{name} n’est plus le système autour de cet endroit.
+str		{name} was removed.	{name} a été supprimé.
 str		System boundary	Limite du système
 str		System boundary: {choice}	Limite du système : {choice}
 str		System boundary choices	Choix de limite du système
@@ -645,6 +653,13 @@ str		Choose Existing system to place it.	Choisissez Système existant pour place
 str		The diagram was removed, so no class was made.	Le diagramme a été supprimé, donc aucune classe n’a été créée.
 str		The diagram was removed, so no component was made.	Le diagramme a été supprimé, donc aucun composant n’a été créé.
 str		The diagram was removed, so no system was placed.	Le diagramme a été supprimé, donc aucun système n’a été placé.
+str		Select a class or component that offers {name}.	Classe ou composant qui offre {name}.
+str		The model has no class and no component yet. Add one in Models first.	Le modèle n’a encore ni classe ni composant. Ajoutez-en d’abord un dans Modèles.
+str		The use case was removed, so no subject was added.	Le cas d’utilisation a été supprimé, donc aucun sujet n’a été ajouté.
+str		a subject already	déjà sujet
+str		offers an associated use case	offre un cas d’utilisation associé
+str		the use case is associated with itself	cas d’utilisation associé à lui-même
+str		offers no use cases	n’offre aucun cas d’utilisation
 str		Parent package	Paquetage parent
 str		Default diagram of {package}: {diagram}	Diagramme par défaut de {package} : {diagram}
 str		Choose…	Choisir…
@@ -743,6 +758,12 @@ str		Drop this end on another use case	Déposez cette extrémité sur un autre c
 str		Drop this end on another actor	Déposez cette extrémité sur un autre acteur
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} et {other} sont associés, ou le seraient, et {subject} serait un sujet des deux. UML n’autorise aucun sujet commun à des cas d’utilisation associés.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} est associé à lui-même, ou le serait, et {subject} serait son sujet. UML n’autorise aucun sujet commun à des cas d’utilisation associés.
+str		{goal} is drawn inside {subject} on {diagrams}. Move it out of the boundary there or remove it from the diagram first.	{goal} est dessiné dans {subject} sur {diagrams}. Déplacez-le d’abord hors de la limite ou retirez-le du diagramme.
+plural		{names} and {n} other diagram	{names} et {n} autre diagramme|{names} et {n} autres diagrammes
+str		This subject cannot be removed yet	Ce sujet ne peut pas encore être retiré
+plural		{goal} is drawn inside {subject} on {n} diagram.	{goal} est dessiné dans {subject} sur {n} diagramme.|{goal} est dessiné dans {subject} sur {n} diagrammes.
+str		Move the use case out of the boundary there, or remove it from the diagram. Then remove the subject. Nothing was changed.	Déplacez-y le cas d’utilisation hors de la limite ou retirez-le du diagramme. Retirez ensuite le sujet. Rien n’a été modifié.
+str		No diagram draws the use case inside that system any more. Nothing was changed.	Plus aucun diagramme ne dessine le cas d’utilisation dans ce système. Rien n’a été modifié.
 str		A use case cannot include itself	Un cas d’utilisation ne peut pas s’inclure lui-même
 str		{including} includes {included} already	{including} inclut déjà {included}
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} inclut déjà {including}. Un cas d’utilisation ne peut pas s’inclure lui-même, même par un autre cas d’utilisation.
@@ -1142,7 +1163,9 @@ str		+ {n} more values	+ {n} valeurs de plus
 str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’instant. Ajoutez avec + les classificateurs dont il est une instance.
 str		Instances · {n}	Instances · {n}
 str		Subjects · {n}	Sujets · {n}
-str		No system offers this use case yet. Its subjects are the classes and components that offer it.	Aucun système n’offre encore ce cas d’utilisation. Ses sujets sont les classes et les composants qui l’offrent.
+str		No system offers this use case yet. Add the classes and components that offer it with +.	Aucun système n’offre encore ce cas d’utilisation. Ajoutez avec + les classes et les composants qui l’offrent.
+str		Add subject	Ajouter un sujet
+str		Remove subject	Retirer le sujet
 str		Owned use cases	Cas d’utilisation possédés
 str		No owned use cases	Aucun cas d’utilisation possédé
 str		Use cases offered	Cas d’utilisation offerts

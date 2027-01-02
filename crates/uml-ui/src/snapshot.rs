@@ -135,6 +135,7 @@ pub fn word_lists() -> Vec<(&'static str, Vec<&'static str>)> {
         uml_profiles,
         uml_stereotypes,
         uml_objects,
-        uml_slots
+        uml_slots,
+        uml_subjects
     )
 }

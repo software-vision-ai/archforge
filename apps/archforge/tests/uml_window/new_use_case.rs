@@ -151,11 +151,11 @@ fn a_click_a_name_and_create_make_one_use_case_with_its_ellipse() {
             let (mut h, made, d) = crowded(theme);
             let (rows, label, objects) = (rows_now(&h), undo_label(&h), doc(&h).alive().count());
             let spot = open_form(&mut h);
-            for text in ["New use case", "Lending", "Name", "Owner", "Create", "Cancel"] {
+            for text in ["New use case", "Lending", "Name", "Owner", "Subject", "Create", "Cancel"] {
                 assert!(painted_has(&h, text), "{at}: {text} in {:?}", painted(&h));
             }
             let controls: Vec<String> = ids(&h).into_iter().filter(|id| id.starts_with("workspace.new-use-case.")).collect();
-            assert_eq!(controls.len(), 4, "{at}: a name, an owner, two buttons and no subject, {controls:?}");
+            assert_eq!(controls.len(), 6, "{at}: a name, an owner, a subject with its line and two buttons, {controls:?}");
             assert_eq!((suggested(&h), owner(&h)), (twice("Use case 1"), package(SERVICES)), "{at}");
             assert!(has_keyboard(&h, NAME), "{at}");
             as_before(&h, &rows, &label, &at);
@@ -340,7 +340,7 @@ fn escape_and_cancel_make_nothing() {
                 "Escape" => tap(&mut h, Key::Escape),
                 "Cancel" => press(&mut h, CANCEL),
                 _ => {
-                    (0..2).for_each(|_| tap(&mut h, Key::Tab));
+                    (0..3).for_each(|_| tap(&mut h, Key::Tab));
                     assert!(has_keyboard(&h, CANCEL), "{at}");
                     tap(&mut h, Key::Space);
                 }
@@ -842,7 +842,7 @@ fn the_owner_list_works_by_its_keys() {
         assert_eq!((is_open(&h), offered(&h).len(), owner(&h)), (true, 0, format!("{SHOP} › Desk · Class")), "{theme:?}");
         assert!(*rows_now(&h) == *rows, "{theme:?}: Enter did not press Create too");
         assert_eq!((name(&h).as_str(), has_keyboard(&h, OWNER)), ("Return a book", true), "{theme:?}: nothing was typed into the name");
-        tap(&mut h, Key::Tab);
+        (0..2).for_each(|_| tap(&mut h, Key::Tab));
         assert!(has_keyboard(&h, CREATE), "{theme:?}");
         tap(&mut h, Key::Enter);
         assert_eq!(goals(&mut h), one(&made["Shop.Desk"], "Return a book"), "{theme:?}");
@@ -858,7 +858,8 @@ fn keys_pressed_in_one_frame_do_what_they_do_one_by_one() {
     let [tab, enter, escape] = [Key::Tab, Key::Enter, Key::Escape].map(|key| press(key).to_vec());
     let [down, up] = press(Key::Space);
     let space = vec![down, Event::Text(" ".into()), up];
-    let events = [text("Return a book"), tab.clone(), space, text("shop class"), enter.clone(), tab, enter.clone(), escape, enter].concat();
+    let events =
+        [text("Return a book"), tab.clone(), space, text("shop class"), enter.clone(), tab.clone(), tab, enter.clone(), escape, enter].concat();
     h.input_mut().events.extend(events);
     h.run();
     assert_eq!((is_open(&h), goals(&mut h)), (false, one(&made["Shop.Desk"], "Return a book")));
@@ -903,7 +904,7 @@ fn the_mouse_and_the_keys_take_turns_on_a_long_list_of_long_names_in_a_small_win
         let (id, path) = rows(&h)[2].clone();
         press(&mut h, &id);
         assert_eq!((owner(&h), has_keyboard(&h, OWNER)), (path, true), "{theme:?}");
-        tap(&mut h, Key::Tab);
+        (0..2).for_each(|_| tap(&mut h, Key::Tab));
         assert!(has_keyboard(&h, CREATE), "{theme:?}: Tab goes on from there");
         tap(&mut h, Key::Enter);
         assert_eq!(goals(&mut h).len(), 1, "{theme:?}");

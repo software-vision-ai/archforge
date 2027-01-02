@@ -468,7 +468,7 @@ fn is_enter(e: &Event) -> bool {
     matches!(e, Event::Key { key: Key::Enter, .. })
 }
 
-fn take_list_keys(ui: &egui::Ui) -> Vec<Event> {
+pub(crate) fn take_list_keys(ui: &egui::Ui) -> Vec<Event> {
     let keys = [Key::ArrowDown, Key::ArrowUp, Key::PageDown, Key::PageUp, Key::Enter];
     let of_the_list = |e: &Event| matches!(e, Event::Key { key, pressed: true, modifiers, .. } if keys.contains(key) && modifiers.is_none());
     ui.input_mut(|i| {
