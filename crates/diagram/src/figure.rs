@@ -183,6 +183,7 @@ pub enum Tone {
     Diamond,
     Stick,
     Ellipse,
+    Boundary,
 }
 
 pub const STICK_SIZE: (f32, f32) = (44.0, 74.0);
@@ -322,6 +323,7 @@ fn name_lines(name: &str, most: usize, room: impl Fn(usize) -> f32, wide: impl F
     }
 }
 
+pub const BOUNDARY_LINE: f32 = 1.6;
 pub const ELLIPSE_LINE: f32 = 1.5;
 
 const ELLIPSE_NAME_GAP: f32 = 4.0;

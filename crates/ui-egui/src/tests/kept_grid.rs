@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use archforge_diagram::Grid;
+use archforge_diagram::{Depth, Grid};
 use serde_json::json;
 
 use super::*;
@@ -114,46 +114,37 @@ fn the_overlays_read_the_index_the_canvas_drew_from_while_the_diagram_is_as_it_w
     assert!(!Arc::ptr_eq(&drawn, &redrawn) && Arc::ptr_eq(&redrawn, &current(&h)), "drawn again: the new index it keeps");
 }
 
-#[test]
-fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
-    let (mut h, d, a, b, _) = sketch_harness();
-    let session = h.state_mut().session.take().unwrap();
-    drop(h);
+type Cards = Vec<(archforge_mof::Uuid, Option<egui::Rect>)>;
+
+fn scene_drawn(
+    session: &archforge_notations::Session,
+    (diagram, grid): (archforge_mof::Obj, &Grid),
+    view: &crate::canvas::View,
+    overrides: &std::collections::BTreeMap<archforge_mof::Uuid, egui::Rect>,
+) -> (Cards, Vec<egui::Shape>) {
     crate::i18n::set_language("en");
-    let store = session.doc();
-    let at = |id: &str| store.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
-    let diagram = at(&d);
-    let elsewhere = |n: archforge_mof::Obj| {
-        let r = archforge_diagram::grid::bounds_of(store, n);
-        archforge_diagram::Rect::new(r.x, r.y + 40.0, r.width, r.height + 30.0)
-    };
-    let grid = Grid::build_by(store, diagram, |_| false, |_| archforge_diagram::LineRole::Own, elsewhere);
     let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
-    let view = crate::canvas::View { origin: area.min, pan: egui::Vec2::ZERO, zoom: 1.0 };
-    let dragged = archforge_mof::Uuid::parse(&b).unwrap();
-    let preview = egui::Rect::from_min_size(egui::pos2(700.0, 500.0), egui::vec2(240.0, 166.0));
-    let overrides = [(dragged, preview)].into_iter().collect();
     let none = std::collections::BTreeMap::new();
     let painted = std::cell::RefCell::new(Vec::new());
-    let mut h = Harness::builder().with_size(egui::vec2(1600.0, 900.0)).build_ui(|ui| {
+    let mut h = Harness::builder().with_size(area.size()).build_ui(|ui| {
         if !ui.ctx().fonts(|f| f.definitions().families.contains_key(&egui::FontFamily::Name("ux-regular".into()))) {
             ui.ctx().set_fonts(crate::fonts::definitions());
             return;
         }
         let scene = crate::canvas::Scene {
             p: crate::ux::palette(false),
-            store,
+            store: session.doc(),
             notations: session.view(),
             kind: Some(&SketchKind(SKETCH)),
             kinds: SKETCH_KINDS,
             diagram,
-            view: &view,
-            grid: &grid,
+            view,
+            grid,
             area,
         };
         let live = crate::canvas::Live {
             selection: &[],
-            overrides: &overrides,
+            overrides,
             key_status: false,
             looking_only: false,
             renaming: None,
@@ -171,13 +162,60 @@ fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
         *painted.borrow_mut() = drawn.cards;
     });
     h.run();
+    let shapes = h.output().shapes.iter().map(|c| c.shape.clone()).collect();
     drop(h);
-    let cards = painted.into_inner();
+    (painted.into_inner(), shapes)
+}
+
+fn plain_view() -> crate::canvas::View {
+    crate::canvas::View { origin: egui::Pos2::ZERO, pan: egui::Vec2::ZERO, zoom: 1.0 }
+}
+
+#[test]
+fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
+    let (mut h, d, a, b, _) = sketch_harness();
+    let session = h.state_mut().session.take().unwrap();
+    drop(h);
+    let store = session.doc();
+    let at = |id: &str| store.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let elsewhere = |n: archforge_mof::Obj| {
+        let r = archforge_diagram::grid::bounds_of(store, n);
+        archforge_diagram::Rect::new(r.x, r.y + 40.0, r.width, r.height + 30.0)
+    };
+    let grid = Grid::build_by(store, at(&d), |_| Depth::Front, |_| archforge_diagram::LineRole::Own, elsewhere);
+    let view = plain_view();
+    let preview = egui::Rect::from_min_size(egui::pos2(700.0, 500.0), egui::vec2(240.0, 166.0));
+    let overrides = [(archforge_mof::Uuid::parse(&b).unwrap(), preview)].into_iter().collect();
+    let (cards, _) = scene_drawn(&session, (at(&d), &grid), &view, &overrides);
     let card = |id: &str| cards.iter().find(|(c, _)| c.to_string() == id).and_then(|(_, r)| *r);
     assert_eq!(card(&a), Some(view.rect(&elsewhere(at(&a)))), "the card where the index holds it");
     assert_eq!(card(&b), Some(preview), "the card a drag previews, at its preview");
     let stored = view.rect(&archforge_diagram::grid::bounds_of(store, at(&a)));
     assert_ne!(card(&a), Some(stored), "not where the store holds it");
+}
+
+#[test]
+fn a_line_that_avoids_figures_is_painted_over_one_on_the_ground() {
+    let (mut h, d, _, _, _) = sketch_harness();
+    let mut session = h.state_mut().session.take().unwrap();
+    drop(h);
+    let mut run = |cmd: &str, p: serde_json::Value| session.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    let package = run("sketch.package.add", json!({ "name": "stock" }));
+    let class = run("sketch.class.add", json!({ "package": package, "name": "Shelf" }));
+    let between = run("diagram.place", json!({ "diagram": d, "element": class, "x": 420, "y": 60, "width": 100, "height": 240 }));
+    run("diagram.style", json!({ "ids": [d], "routing": "right-angled", "avoid": true }));
+    let store = session.doc();
+    let [diagram, between] = [&d, &between].map(|id| store.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap());
+    let over = plain_view().rect(&archforge_diagram::grid::bounds_of(store, between));
+    let crossed = |line: &[egui::Pos2]| line.windows(2).any(|s| over.intersects(egui::Rect::from_two_pos(s[0], s[1])));
+    for (depth, crosses) in [(Depth::Front, false), (Depth::Behind, false), (Depth::Ground, true)] {
+        let grid = Grid::build_with(store, diagram, |n| if n == between { depth } else { Depth::Front });
+        let (_, shapes) = scene_drawn(&session, (diagram, &grid), &plain_view(), &std::collections::BTreeMap::new());
+        let line = shapes.iter().position(|s| matches!(s, egui::Shape::Path(p) if !p.closed)).unwrap();
+        let card = shapes.iter().position(|s| matches!(s, egui::Shape::Rect(r) if r.rect == over)).unwrap();
+        let egui::Shape::Path(path) = &shapes[line] else { panic!("{depth:?}") };
+        assert_eq!((crossed(&path.points), card < line), (crosses, crosses), "{depth:?}: {:?}", path.points);
+    }
 }
 
 #[test]

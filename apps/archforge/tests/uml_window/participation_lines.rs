@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 pub(super) const TOOL: &str = "workspace.tools.relationship";
 const KINDS: &str = "workspace.tools.relationship-kinds";
-const HINT: &str = "workspace.canvas.gestureHint";
+pub(super) const HINT: &str = "workspace.canvas.gestureHint";
 const ALREADY: &str = "These two are associated already";
 const TO_GOAL: &str = "Drop the line on a use case";
 const TO_ACTOR: &str = "Drop the line on an actor";
@@ -56,7 +56,7 @@ pub(super) fn lending(theme: ThemeKind, size: egui::Vec2) -> Lending {
     Lending { h, made, nodes, d }
 }
 
-fn edges(h: &mut Window, d: &str) -> Vec<Json> {
+pub(super) fn edges(h: &mut Window, d: &str) -> Vec<Json> {
     agent(h, "diagram.get", json!({ "diagram": d }))["edges"].as_array().unwrap().clone()
 }
 
@@ -71,7 +71,7 @@ fn joined(h: &Window, a: &str) -> (String, String) {
     (archforge_core::name_of(st, from), archforge_core::name_of(st, to))
 }
 
-fn text(v: &Json) -> String {
+pub(super) fn text(v: &Json) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
@@ -80,7 +80,7 @@ pub(super) fn on(h: &Window, node: &str) -> Pos2 {
     if ids(h).contains(&name_id(node)) { egui::pos2(card.center().x, card.top() + card.height() * 0.45) } else { card.center() }
 }
 
-fn arm(h: &mut Window) {
+pub(super) fn arm(h: &mut Window) {
     press(h, TOOL);
     assert_eq!(h.state().canvas.tool, Tool::Connect("relationship"));
 }
@@ -152,7 +152,7 @@ fn the_tool_is_taken_by_keys_alone() {
     }
 }
 
-fn relate(h: &mut Window, from: &str, to: &str) {
+pub(super) fn relate(h: &mut Window, from: &str, to: &str) {
     arm(h);
     let (from, to) = (on(h, from), on(h, to));
     drag(h, from, to);
@@ -464,7 +464,7 @@ pub(super) fn lent(l: &mut Lending) -> (String, String) {
     associated(&mut l.h, &d, (&made["Member"], &made["Lend a book"]), [&nodes["Member"], &nodes["Lend a book"]])
 }
 
-fn end_handle(h: &Window, end: &str) -> Pos2 {
+pub(super) fn end_handle(h: &Window, end: &str) -> Pos2 {
     rect_of(h, &format!("workspace.canvas.line-end.{end}")).center()
 }
 
@@ -1085,14 +1085,14 @@ fn an_association_with_a_component_is_drawn_by_no_hand() {
         open(&mut h, &d);
         h.state_mut().explorer.expanded.insert(id(&made["Kiosk"]));
         h.run();
-        let (spot, before) = (rect_of(&h, "workspace.canvas").min + vec2(470.0, 60.0), rows_now(&h));
+        let middle = rect_of(&h, "workspace.canvas").center();
         for other in ["Kiosk", "Desk"] {
             let from = rect_of(&h, &row(&made[other])).center();
-            drag(&mut h, from, spot);
-            assert!(notice(&h).is_some(), "{theme:?}: {other} has no figure here");
-            assert_eq!(rows_now(&h), before, "{theme:?}: {other}");
+            drag(&mut h, from, middle);
+            assert_eq!((notice(&h), undo_label(&h).as_deref()), (None, Some("Place system boundary")), "{theme:?}: {other}");
+            assert_eq!(edges(&mut h, &d).len(), 0, "{theme:?}: {other} stands as a boundary, where no line ends");
         }
-        let from = rect_of(&h, &row(&made["Pay"])).center();
+        let (from, spot) = (rect_of(&h, &row(&made["Pay"])).center(), rect_of(&h, "workspace.canvas").min + vec2(470.0, 60.0));
         drag(&mut h, from, spot);
         assert_eq!(edges(&mut h, &d).len(), 1, "{theme:?}: Pay brings its line to Member, and none to Kiosk");
         assert_eq!(agent(&mut h, "diagram.connect-all", json!({ "diagram": d }))["added"], json!(0), "{theme:?}");

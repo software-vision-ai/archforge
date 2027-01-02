@@ -3,7 +3,7 @@ use egui_kittest::kittest::Queryable;
 
 use super::*;
 
-fn history() -> Vec<archforge_ui_egui::VersionEntry> {
+pub(super) fn history() -> Vec<archforge_ui_egui::VersionEntry> {
     let mut newest = version_row("c3", Some("Payment methods split out"), (Some("Dejan"), false), "2026-11-07T16:15:00Z");
     let mut middle = version_row("c2", Some("First classes"), (None, false), "2026-11-07T08:20:00Z");
     let first = version_row("c1", None, (None, false), "2026-11-06T15:05:00Z");
@@ -16,7 +16,7 @@ fn tap(h: &mut Harness<'static, Shell>, id: &str) {
     click(h, at);
 }
 
-fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static, Shell>) -> bool) {
+pub(super) fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static, Shell>) -> bool) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !done(h) {
         assert!(std::time::Instant::now() < until, "still waiting");
@@ -25,7 +25,7 @@ fn frames_until(h: &mut Harness<'static, Shell>, done: impl Fn(&Harness<'static,
     h.run_steps(1);
 }
 
-fn list_still(h: &mut Harness<'static, Shell>) {
+pub(super) fn list_still(h: &mut Harness<'static, Shell>) {
     h.run_steps(2);
     frames_until(h, |h| !archforge_ui_egui::testing::comparing(h.state()));
 }

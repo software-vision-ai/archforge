@@ -7,7 +7,7 @@ written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
-`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and associations whose ends are all of these two (`participations::is_drawn_between_both`, AR-977), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and associations whose ends are all of these two (`participations::is_drawn_between_both`, AR-977), and classes and components, each a system boundary (`Tone::Boundary`, AR-974, see *System boundaries*), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
@@ -74,8 +74,8 @@ operation_text, multiplicity, visibility, is_static, is_abstract, member_ends, n
 its value formatter `figures::{visibility_mark, bounds, multiplicity_text, modifier_text, stereotypes, stereotype_keywords, row_text,
 kind_keywords, Bounds, PropertyValues, OperationValues, MAX_PARAMETERS}` (AR-669: a member's row, an end's role and text, a
 multiplicity and a classifier's stereotype keywords written from plain values, which the cards fill from the model and effective
-rendering can fill from elsewhere, so both write the same text; `applications::keywords` and `modifiers::suffix` write through it) (UML's `Notation::drawn_behind`
-says a package's card is drawn and hit under the diagram's other figures, AR-570; `grow_cards`
+rendering can fill from elsewhere, so both write the same text; `applications::keywords` and `modifiers::suffix` write through it) (UML's `Notation::depth`
+says a package's card is drawn and hit under the diagram's other figures, AR-570, and a system boundary under its lines too, AR-974; `grow_cards`
 grows a classifier's nodes to their card's height, never shrinking one and keeping its width, an object's keeping its width too, and
 leaves a link object's to the one rule its size follows, which every undoable UML command and a UML element's removal apply once they
 ran (`refit::fitting`, AR-946), which every command that adds
@@ -563,7 +563,7 @@ second name rule, and a link object's by both rules where that diagram does not 
 (`figures::line_on`, AR-951), `card_on` an object's card without looking for paths on a diagram with
 none, `line_role` a slot's path as a row of its object's card, hidden while a merge left it at
 another card (`slot_paths::role`, AR-951), `drawn_as_card` no binary
-association or link, `drawn_behind` a package and `is_label` a generalization set
+association or link, `depth` a package behind the other cards and a system boundary on the ground, where a larger one lies behind a smaller one, and `is_label` a generalization set
 (`generalization_sets::is_set`).
 
 **A package's default diagram** (AR-575). `defaults::resolve` reads a package's one
@@ -737,8 +737,18 @@ owns and those it offers, and the use case diagrams of it. UML makes a component
 so it types nothing, holds no members and no nested classifiers, and joins no object, template, constraint, stereotype or
 skill, each refused as a component, and no relationship that Archforge makes; an association with an actor or a use case that a
 file has is kept (see *Participations*). It shares the names of a package's classifiers, so the classifier commands that add, rename and move
-serve it too, and the names Types keeps for the built-in types are kept from it. No diagram shows one yet. Removing it removes what it
+serve it too, and the names Types keeps for the built-in types are kept from it. Only a use case diagram shows one, as a system boundary. Removing it removes what it
 owns and its diagrams; a use case it offers loses the link alone; removing a package hands its components up.
+
+**System boundaries** (AR-974). A use case diagram shows a class or a component as the boundary of a system: a rectangle with «class» or
+«component», its name and nothing else of it. `figures::is_boundary(store, element, diagram)` is the one answer to whether an element
+stands on a diagram so, and whoever reads a node of a class goes by it or by what follows from it: `card_on` gives a card in
+`Tone::Boundary` with the keyword as its eyebrow and no rows, so nothing that fits a card to its rows touches one (`figures::grow_node`
+and `fitted_size` take plain cards alone); `new_size` gives `BOUNDARY_SIZE`; `depth` lays it on the ground, under every other figure and
+every line; and `nested_in` ties it to no owner's node. It is a `Class` or a `Component` by its exact metaclass that the model holds
+(`contexts::held`), one nested in a class included, and never an association class, a stereotype or what a template or the library
+holds. Its place, size and look are its node's, so the card of the same class on a structure diagram is another node that neither ever
+changes. Placing one changes no owner and no subject, and no line of the class is drawn on a use case diagram.
 
 **Participations** (AR-977). An actor takes part in a use case through a plain UML `Association` of the two, which
 `uml.association.add` makes from either one: it goes into the home package of the element it was made from, and its first end is

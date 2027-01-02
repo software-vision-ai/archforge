@@ -715,16 +715,11 @@ fn the_skills_panel_says_that_a_component_carries_none() {
 }
 
 #[test]
-fn a_component_dropped_on_a_diagram_is_refused_aloud() {
+fn a_component_dropped_where_none_shows_is_refused_aloud() {
     in_both_appearances(|theme| {
         let (mut h, made, kiosk) = kiosk(theme);
         let schema = run(&mut h, "er.schema.add", json!({ "name": "shop" }));
-        let kinds = [
-            (u::STRUCTURE_DIAGRAM, &made["Services"]),
-            (u::USE_CASE_DIAGRAM, &made["Services"]),
-            (u::USE_CASE_DIAGRAM, &kiosk),
-            (archforge_er::DIAGRAM_KIND, &schema),
-        ];
+        let kinds = [(u::STRUCTURE_DIAGRAM, &made["Services"]), (archforge_er::DIAGRAM_KIND, &schema)];
         for (n, (kind, of)) in kinds.into_iter().enumerate() {
             let d = run(&mut h, "diagram.add", json!({ "kind": kind, "element": of, "name": format!("Drawn {n}") }));
             archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());

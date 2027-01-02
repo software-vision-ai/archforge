@@ -283,7 +283,7 @@ fn no_card_and_no_link_looks_for_a_path_where_the_diagram_draws_none() {
     run(&mut s, "diagram.connect", json!({ "diagram": w.d, "element": link, "source": w.cards[0], "target": w.cards[1] }));
     let row_lines = |s: &S| {
         let (st, view) = (s.doc(), s.view());
-        Grid::build_by(st, obj(st, &w.d), |_| false, |e| view.line_role(st, e), |n| bounds_of(st, n)).row_lines()
+        Grid::build_by(st, obj(st, &w.d), |_| archforge_diagram::Depth::Front, |e| view.line_role(st, e), |n| bounds_of(st, n)).row_lines()
     };
     assert!(!row_lines(&s), "a link alone says no card's row");
     show_path(&mut s, &w, &w.d, true);

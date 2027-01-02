@@ -1070,16 +1070,24 @@ fn an_element_is_drawn_as_a_card_as_its_notation_says() {
 }
 
 #[test]
-fn a_packages_card_is_drawn_behind_and_nothing_else_is() {
-    let f = figures();
-    let uml = told(&f, &[f.package, f.class, f.association, f.set], |n, st, e| n.drawn_behind(st, e));
-    assert_eq!(uml, [true, false, false, false]);
-    let er = told(&f, &[f.schema, f.entity, f.relationship], |n, st, e| n.drawn_behind(st, e));
-    assert_eq!(er, [false, false, false]);
+fn a_packages_card_lies_behind_the_other_cards_and_a_boundary_on_the_ground() {
+    use archforge_diagram::Depth::{Behind, Front, Ground};
+    let mut f = figures();
+    let of = |f: &Figures, o| f.s.doc().uuid(o).unwrap().to_string();
+    let (package, class) = (of(&f, f.package), of(&f, f.class));
+    let goals = id(&mut f.s, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": package, "name": "Goals" }));
+    let boundary = id(&mut f.s, "diagram.place", json!({ "diagram": goals, "element": class }));
     let (st, view) = (f.s.doc(), f.s.view());
-    let nodes = [f.package_node, f.class_node, f.label_node, f.entity_node].map(|n| view.node_drawn_behind(st, n));
-    assert_eq!(nodes, [true, false, false, false]);
-    assert!(!view.node_drawn_behind(st, f.package), "an element is no node");
+    let [goals, boundary] = [&goals, &boundary].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+    let structure = archforge_diagram::diagram_of(st, f.class_node).unwrap();
+    for (d, wanted) in [(structure, [Behind, Front, Front, Front]), (goals, [Behind, Ground, Front, Front])] {
+        let elements = [f.package, f.class, f.association, f.set];
+        assert_eq!(told(&f, &elements, |n, st, e| n.depth(st, e, d)), wanted);
+    }
+    assert_eq!(told(&f, &[f.schema, f.entity, f.relationship], |n, st, e| n.depth(st, e, structure)), [Front; 3]);
+    let nodes = [f.package_node, f.class_node, f.label_node, f.entity_node, boundary].map(|n| view.node_depth(st, n));
+    assert_eq!(nodes, [Behind, Front, Front, Front, Ground]);
+    assert_eq!(view.node_depth(st, f.package), Front, "an element is no node");
 }
 
 #[test]

@@ -2782,6 +2782,37 @@ fn open_editable_source_opens_its_diagram_once_and_returns_to_the_result() {
 }
 
 #[test]
+fn the_source_of_a_set_opens_where_its_class_is_a_card_and_no_boundary() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = whole_package(theme);
+        let (shared, order) = (named(&h, archforge_uml::PACKAGE, "Shared"), class_in(&h, "Shared", "Order"));
+        own_diagram(h.state_mut().session.as_mut().unwrap(), shared);
+        let shared = shared.to_string();
+        let rush = made(&mut h, "uml.class.add", json!({ "package": shared, "name": "Rush" })).to_string();
+        let is_a = made(&mut h, "uml.generalization.add", json!({ "specific": rush, "general": order.to_string() })).to_string();
+        let set = made(&mut h, "uml.generalization-set.add", json!({ "generalizations": [is_a], "name": "speed" }));
+        let (goals, classes) = (archforge_uml::USE_CASE_DIAGRAM, archforge_uml::STRUCTURE_DIAGRAM);
+        let shown = [(goals, "Goals"), (classes, "Details"), (classes, "Overview")].map(|(kind, name)| {
+            let d = made(&mut h, "diagram.add", json!({ "kind": kind, "element": shared, "name": name }));
+            place(&mut h, d, order);
+            d
+        });
+        h.run();
+        inspecting(&mut h);
+        let (pan, zoom) = view(&h);
+        for (name, source, by, offered) in [("speed", set, egui::vec2(200.0, 300.0), &shown[1..]), ("Order", order, egui::Vec2::ZERO, &shown)] {
+            set_view(&mut h, (pan - by, zoom));
+            pick_card(&mut h, name);
+            open_source(&mut h, source);
+            let rows: Vec<Uuid> = shown.into_iter().filter(|d| ids(&h).contains(&choice_row(*d))).collect();
+            assert_eq!(rows, offered, "{theme:?}: {name}: {:?}", painted(&h));
+            let cancel = rect_of(&h, &format!("{CHOOSER}.cancel")).center();
+            click(&mut h, cancel);
+        }
+    }
+}
+
+#[test]
 fn open_editable_source_centres_its_card_among_several() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _, shared_d, order) = shared_placed(theme);

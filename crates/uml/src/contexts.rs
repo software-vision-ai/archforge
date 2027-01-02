@@ -31,7 +31,7 @@ fn shut(store: &Store, library: Option<Obj>, o: Obj) -> bool {
     library == Some(o) || store.class_of(o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(TEMPLATE_PARAMETER)))
 }
 
-fn held(store: &Store, o: Obj) -> bool {
+pub(crate) fn held(store: &Store, o: Obj) -> bool {
     let Ok(model) = model(store) else { return false };
     let library = crate::profiles::library(store);
     let (mut at, mut seen) = (o, BTreeSet::new());

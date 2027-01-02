@@ -73,7 +73,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
             let preview = format!("workspace.canvas.node.{id}.preview");
             widgets::record_visible(ui, registry, &preview, "image", area);
             let whole = preview_said(d.store, &default, &card.owner_path, &title, || archforge_uml::defaults::has_eligible(d.store, c.element));
-            d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole });
+            d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole, hovers: true });
         }
     }
     true
@@ -134,7 +134,7 @@ fn path_badge(paint: &egui::Painter, card: Rect, owners: &[String], z: f32, ink:
     let (shown, _) = ux::cut_front(owners, PATH_SEP, |t| ux::galley(paint, &say(t), ty, ink, None).size().x <= width);
     let shown = say(&shown);
     let rect = ux::text(paint, pos2(card.left(), card.bottom() + PATH_BADGE_GAP * z), &shown, ty, ink, Some(width));
-    CardLabel { rect, node, id: format!("workspace.canvas.node.{node}.path"), shown, whole: say(&owners.join(PATH_SEP)) }
+    CardLabel { rect, node, id: format!("workspace.canvas.node.{node}.path"), shown, whole: say(&owners.join(PATH_SEP)), hovers: true }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,7 +178,7 @@ pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj
                 Some(card) => {
                     let look = match card.tone {
                         Tone::Tabbed => MiniLook::Tabbed,
-                        Tone::Plain | Tone::Stick | Tone::Ellipse => MiniLook::Plain,
+                        Tone::Plain | Tone::Stick | Tone::Ellipse | Tone::Boundary => MiniLook::Plain,
                         Tone::Tinted => MiniLook::Tinted,
                         Tone::Constraint => MiniLook::Constraint,
                         Tone::Braces => MiniLook::Braces,
