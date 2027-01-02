@@ -6,7 +6,7 @@ use std::sync::Arc;
 use archforge_engine::Revision;
 use archforge_mof::{ClassId, Uuid};
 
-pub const RESOLVER_VERSION: u32 = 8;
+pub const RESOLVER_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Inspected {

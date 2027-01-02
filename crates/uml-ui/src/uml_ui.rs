@@ -1457,6 +1457,10 @@ impl NotationUi for UmlUi {
         Some(if is_private(literal) { tr("Package access") } else { tr("Package import") })
     }
 
+    fn kind_word_incoming(&self, class: archforge_mof::ClassId) -> Option<String> {
+        (class == archforge_uml::INCLUDE).then(|| tr("Included by"))
+    }
+
     fn list_heading(&self, class: archforge_mof::ClassId) -> Option<String> {
         Some(match class {
             c if c == archforge_uml::PROPERTY => tr("Attributes"),

@@ -36,12 +36,15 @@ pub(super) fn words(uis: &[&'static dyn NotationUi], universe: &Universe, sides:
         return Words { head, body };
     };
     let mut said = differences(uis, universe, (was, is), &sides.fields);
+    let shows_other = || from_to(&tr("What it shows changed from {from} to {to}."), &name(was), &name(is));
+    if joins_others(sides) {
+        said.insert(0, shows_other());
+    }
     let owner = sides.lists.after.iter().any(|l| l.kind == ListKind::Ownership && l.rows.iter().any(|r| r.change.is_some()));
     let (members, relationships) = (sides.lists.member_changes, sides.lists.relationship_changes);
     if said.is_empty() && !owner && members == 0 && relationships == 0 {
         if was.name != is.name {
-            let body = from_to(&tr("What it shows changed from {from} to {to}."), &name(was), &name(is));
-            return Words { head: trn("{n} value changed", "{n} values changed", 1), body };
+            return Words { head: trn("{n} value changed", "{n} values changed", 1), body: shows_other() };
         }
         let head = if listed { tr("Only what these cards don't show changed") } else { tr("The cards show no difference") };
         return Words { head, body: tr("The cards show the same on both sides.") };
@@ -63,6 +66,11 @@ pub(super) fn words(uis: &[&'static dyn NotationUi], universe: &Universe, sides:
     let both = |these: String, those: String| fmt(&tr("{these} · {those}"), &[("these", &these), ("those", &those)]);
     let head = heads.into_iter().flatten().reduce(both).unwrap_or_else(|| tr("The owner changed"));
     Words { head, body: joined(&said) }
+}
+
+pub(super) fn joins_others(sides: &ElementSides) -> bool {
+    let shown = |card: &Option<ElementCard>| card.as_ref().and_then(|c| c.name.clone());
+    sides.lists.ends_moved && shown(&sides.before) != shown(&sides.after)
 }
 
 fn name(card: &ElementCard) -> String {

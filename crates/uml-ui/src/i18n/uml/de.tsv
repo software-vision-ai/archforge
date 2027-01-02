@@ -975,6 +975,7 @@ str		Interface realization	Schnittstellenrealisierung
 str		Generalization · model	Generalisierung · Modell
 str		Include	Include-Beziehung
 str		Include · model	Include-Beziehung · Modell
+str		Included by	Inkludiert von
 str		Implementing class	Implementierende Klasse
 str		Interface realization · model	Schnittstellenrealisierung · Modell
 str		A set groups generalizations of one class.	Eine Menge fasst Generalisierungen einer Klasse zusammen.

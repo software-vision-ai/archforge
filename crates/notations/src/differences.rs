@@ -120,6 +120,7 @@ pub struct ListRow {
     pub note: String,
     pub change: Option<ChangeKind>,
     pub worded_by: Option<(PropId, u32)>,
+    pub incoming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +136,7 @@ pub struct CardLists {
     pub related: Vec<Uuid>,
     pub member_changes: usize,
     pub relationship_changes: usize,
+    pub ends_moved: bool,
 }
 
 pub struct DiagramSide {
@@ -513,7 +515,9 @@ pub fn element_sides(
     let members = |kind| matches!(kind, ListKind::Features(_) | ListKind::Members);
     let (member_changes, relationship_changes) = (count(members), count(|kind| kind == ListKind::Relationships));
     let related = related::connected_to(id, [("after", &new), ("before", &old)])?;
-    let lists = Arc::new(CardLists { before: before_lists, after: after_lists, related, member_changes, relationship_changes });
+    let joined = |store: &Store| store.by_uuid(id).and_then(|o| joined_directly(store, o));
+    let ends_moved = joined(&old).zip(joined(&new)).is_some_and(|(was, is)| was != is);
+    let lists = Arc::new(CardLists { before: before_lists, after: after_lists, related, member_changes, relationship_changes, ends_moved });
     Ok(Some(ElementSides { id, before: card_before, after: card_after, fields: aligned(&was, &is, on_both), lists }))
 }
 
@@ -738,7 +742,8 @@ fn place(kind: ListKind) -> usize {
 
 fn plain_row(store: &Store, obj: Obj, class: ClassId) -> ListRow {
     let id = store.uuid(obj).unwrap_or(Uuid([0; 16]));
-    ListRow { id, class, name: named(store, obj), to: None, note: String::new(), change: None, worded_by: worded_by(store, obj, class) }
+    let worded_by = worded_by(store, obj, class);
+    ListRow { id, class, name: named(store, obj), to: None, note: String::new(), change: None, worded_by, incoming: false }
 }
 
 fn worded_by(store: &Store, obj: Obj, class: ClassId) -> Option<(PropId, u32)> {
@@ -758,11 +763,28 @@ fn reference(store: &Store, obj: Obj, prop: PropId) -> Option<Obj> {
     store.get(obj, prop).ok()?.as_ref()
 }
 
-fn far_end(store: &Store, rel: Obj, class: ClassId, obj: Obj) -> Option<(Option<Obj>, Option<Obj>)> {
+struct Far {
+    element: Option<Obj>,
+    end: Option<Obj>,
+    incoming: bool,
+}
+
+fn far_end(store: &Store, rel: Obj, class: ClassId, obj: Obj) -> Option<Far> {
+    let (ends, parts) = joined(store, rel, class)?;
+    let far = 1 - ends.iter().position(|end| *end == Some(obj))?;
+    Some(Far { element: ends[far], end: parts[far], incoming: far == 0 })
+}
+
+fn joined_directly(store: &Store, rel: Obj) -> Option<[Option<Uuid>; 2]> {
+    let (ends, parts) = joined(store, rel, store.class_of(rel).ok()?)?;
+    (parts == [None; 2]).then(|| ends.map(|end| store.uuid(end?).ok()))
+}
+
+fn joined(store: &Store, rel: Obj, class: ClassId) -> Option<([Option<Obj>; 2], [Option<Obj>; 2])> {
     use archforge_er::{generalization, relationship};
     use archforge_uml as uml;
     let at = |prop| reference(store, rel, prop);
-    let (ends, parts) = match class {
+    Some(match class {
         c if c == archforge_er::RELATIONSHIP => ([at(relationship::FROM), at(relationship::TO)], [None; 2]),
         c if c == archforge_er::GENERALIZATION => ([at(generalization::SUBTYPE), at(generalization::SUPERTYPE)], [None; 2]),
         c if uml::is_association(c) => {
@@ -773,17 +795,15 @@ fn far_end(store: &Store, rel: Obj, class: ClassId, obj: Obj) -> Option<(Option<
             (uml::figures::ends(store, rel).map_or([None; 2], |(a, b)| [Some(a), Some(b)]), [None; 2])
         }
         _ => return None,
-    };
-    let far = 1 - ends.iter().position(|end| *end == Some(obj))?;
-    Some((ends[far], parts[far]))
+    })
 }
 
-fn relationship_row(store: &Store, rel: Obj, class: ClassId, (element, end): (Option<Obj>, Option<Obj>)) -> ListRow {
+fn relationship_row(store: &Store, rel: Obj, class: ClassId, Far { element, end, incoming }: Far) -> ListRow {
     let role = end.map(|e| archforge_uml::figures::end_role(store, e)).filter(|r| !r.is_empty());
     let reach = end.map(|e| archforge_uml::figures::multiplicity(store, e)).filter(|m| !m.is_empty());
     let to = element.map_or((None, Named::Unavailable), |o| (store.uuid(o).ok(), named(store, o)));
     let name = Named::Said(role.unwrap_or_else(|| archforge_core::name_of(store, rel)));
-    ListRow { name, to: Some(to), note: reach.map_or_else(String::new, |m| format!(" [{m}]")), ..plain_row(store, rel, class) }
+    ListRow { name, to: Some(to), note: reach.map_or_else(String::new, |m| format!(" [{m}]")), incoming, ..plain_row(store, rel, class) }
 }
 
 fn named(store: &Store, obj: Obj) -> Named {

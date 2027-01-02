@@ -975,6 +975,7 @@ str		Interface realization	インターフェース実現
 str		Generalization · model	汎化 · モデル
 str		Include	包含
 str		Include · model	包含 · モデル
+str		Included by	包含元
 str		Implementing class	実装クラス
 str		Interface realization · model	インターフェース実現 · モデル
 str		A set groups generalizations of one class.	セットは 1 つのクラスへの汎化をまとめます。

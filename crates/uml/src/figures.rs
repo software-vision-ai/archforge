@@ -860,6 +860,7 @@ pub enum LineKind {
     PackageImport,
     PackageAccess,
     PackageMerge,
+    Include,
 }
 
 impl LineKind {
@@ -868,6 +869,7 @@ impl LineKind {
             LineKind::PackageImport => Some("«import»"),
             LineKind::PackageAccess => Some("«access»"),
             LineKind::PackageMerge => Some("«merge»"),
+            LineKind::Include => Some("«include»"),
             LineKind::Leg
             | LineKind::Association
             | LineKind::AssociationClass
@@ -905,6 +907,7 @@ enum Shape {
     Realization,
     Binding,
     Package,
+    Include,
 }
 
 fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Shape> {
@@ -923,6 +926,7 @@ fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Sha
         c if c == INTERFACE_REALIZATION => Shape::Realization,
         c if c == TEMPLATE_BINDING => Shape::Binding,
         c if crate::PACKAGE_RELATIONSHIPS.contains(&c) => Shape::Package,
+        c if c == crate::INCLUDE => Shape::Include,
         _ => return None,
     })
 }
@@ -1035,6 +1039,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
         Shape::Realization => LineKind::InterfaceRealization,
         Shape::Binding => LineKind::TemplateBinding,
         Shape::Package => package_kind(store, element),
+        Shape::Include => LineKind::Include,
     };
     let mut roles = [None, None];
     let line = match shape {
@@ -1075,7 +1080,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             keyword: None,
             title: None,
         },
-        Shape::Dependency => Line {
+        Shape::Dependency | Shape::Include => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
             styled: true,
             dashed: true,

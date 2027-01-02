@@ -975,6 +975,7 @@ str		Interface realization	Réalisation d’interface
 str		Generalization · model	Généralisation · modèle
 str		Include	Inclusion
 str		Include · model	Inclusion · modèle
+str		Included by	Inclus par
 str		Implementing class	Classe qui implémente
 str		Interface realization · model	Réalisation d’interface · modèle
 str		A set groups generalizations of one class.	Un ensemble regroupe des généralisations d'une seule classe.

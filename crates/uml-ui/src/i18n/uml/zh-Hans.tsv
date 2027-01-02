@@ -975,6 +975,7 @@ str		Interface realization	接口实现
 str		Generalization · model	泛化 · 模型
 str		Include	包含关系
 str		Include · model	包含关系 · 模型
+str		Included by	被包含于
 str		Implementing class	实现类
 str		Interface realization · model	接口实现 · 模型
 str		A set groups generalizations of one class.	一个集合只归组同一个类的泛化。

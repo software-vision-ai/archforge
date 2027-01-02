@@ -974,6 +974,7 @@ str		Interface realization	Interface realization
 str		Generalization · model	Generalization · model
 str		Include	Include
 str		Include · model	Include · model
+str		Included by	Included by
 str		Implementing class	Implementing class
 str		Interface realization · model	Interface realization · model
 str		A set groups generalizations of one class.	A set groups generalizations of one class.

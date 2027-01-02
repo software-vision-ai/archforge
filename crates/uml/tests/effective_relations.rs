@@ -6,9 +6,9 @@ use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::{EffectiveResult, End, Inspected, LocalKey, Origins, Record, Relationship, ResultContext, Role, pages, resolve};
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
-    ASSOCIATION, CLASS, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, VisibilityKind, association,
-    classifier, dependency, element_import, generalization, named_element, namespace, package, package_import, package_merge, packageable_element,
-    typed_element,
+    ASSOCIATION, CLASS, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INCLUDE, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY, USE_CASE,
+    VisibilityKind, association, classifier, dependency, element_import, generalization, include, named_element, namespace, package, package_import,
+    package_merge, packageable_element, typed_element, use_case,
 };
 
 fn id(n: u8) -> Uuid {
@@ -31,7 +31,7 @@ fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj,
     if let Some((owner, prop)) = owner {
         st.push(owner, prop, Value::Ref(e)).unwrap();
     }
-    if kind != PROPERTY {
+    if ![PROPERTY, INCLUDE].contains(&kind) {
         st.set(e, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
     }
     e
@@ -245,6 +245,30 @@ fn imported_and_nested_relationships_are_drawn_by_their_routes() {
     assert_eq!(*imports.key, LocalKey::new(Role::Relationship, PACKAGE_IMPORT, None, [id(31)]));
     let (n1, n2) = (element_key(&result, &[3]), element_key(&result, &[4]));
     assert_eq!((&*imports.ends, imports.origins), (&[End::Result(n1), End::Result(n2)][..], origins(true, false, false)));
+}
+
+#[test]
+fn an_include_is_in_the_contents_of_every_package_that_shows_one_of_its_use_cases() {
+    let mut st = store();
+    let (r, q) = (package_in(&mut st, 1, "R", None), package_in(&mut st, 2, "Q", None));
+    let goal = |st: &mut Store, n: u8, name: &str, package: Obj| element(st, USE_CASE, n, name, Some((package, package::PACKAGED_ELEMENT)));
+    let (reserve, check, find) = (goal(&mut st, 10, "Reserve", r), goal(&mut st, 11, "Check", r), goal(&mut st, 20, "Find", q));
+    let includes = [(12, reserve, check), (13, check, find)].map(|(n, including, included)| {
+        let i = element(&mut st, INCLUDE, n, "", Some((including, use_case::INCLUDE)));
+        st.set(i, include::ADDITION, Value::Ref(included)).unwrap();
+        n
+    });
+    let result = of(&st, 1);
+    assert_eq!(result.relationships.len(), 2, "{:?}", result.relationships);
+    let (reserve, check) = (element_key(&result, &[10]), element_key(&result, &[11]));
+    for (n, ends) in includes.into_iter().zip([[End::Result(reserve), End::Result(Arc::clone(&check))], [End::Result(check), End::Outside(id(20))]]) {
+        let include = relationship(&result, &[n]);
+        assert_eq!(*include.key, LocalKey::new(Role::Relationship, INCLUDE, None, [id(n)]));
+        assert_eq!((&*include.ends, include.origins), (&ends[..], origins(true, false, false)));
+    }
+    let outside = of(&st, 2);
+    let include = relationship(&outside, &[13]);
+    assert_eq!((&*include.ends, include.origins), (&[End::Outside(id(11)), End::Result(element_key(&outside, &[20]))][..], Origins::default()));
 }
 
 #[test]

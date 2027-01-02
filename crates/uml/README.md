@@ -933,7 +933,7 @@ So does an element import of the receiving package's element that its merges mak
 A cancel during the merge part stops the request as `Stopped::Cancelled` (`merge::Failed::Cancelled`).
 
 **A package's relationships** (AR-655, 398-F). Last, `resolve` adds the associations,
-generalizations, dependencies (realizations among them), imports and merges that touch the result:
+generalizations, dependencies (realizations among them), includes, imports and merges that touch the result:
 those the package owns, as its own or its merges' result, and those with an end at, or held by, an
 element record's source. The imports and merges its routes follow are provenance, not relationships.
 Each is a result keyed `Role::Relationship` by its metatype and the authored relationships it is made
