@@ -446,6 +446,29 @@ fn nothing_behind_the_circles_dialog_is_reached() {
 }
 
 #[test]
+fn a_cut_name_under_the_pointer_shows_no_tooltip_over_the_circles_dialog() {
+    let (l, _) = circle(ThemeKind::Light, SIZE);
+    let Lending { mut h, made, nodes, .. } = l;
+    run(&mut h, "uml.use-case.rename", json!({ "use_case": made["Reserve a book"], "name": LONG }));
+    h.run();
+    let tooltip = |h: &Window| h.ctx.memory(|m| m.areas().visible_layer_ids().iter().any(|l| l.order == egui::Order::Tooltip));
+    let (from, to) = (on(&h, &nodes["Check availability"]), on(&h, &nodes["Reserve a book"]));
+    h.event(Event::PointerMoved(to));
+    rest(&mut h);
+    assert!(tooltip(&h), "the name cut in the ellipse is read by resting on it");
+    take_include(&mut h);
+    arm(&mut h);
+    drag_begun(&mut h, from, to);
+    rest(&mut h);
+    button(&mut h, to, false);
+    for spot in [to, rect_of(&h, CLOSE).center()] {
+        h.event(Event::PointerMoved(spot));
+        rest(&mut h);
+        assert!(asks(&h) && !tooltip(&h), "{spot:?}");
+    }
+}
+
+#[test]
 fn the_circles_dialog_keeps_its_parts_together_in_every_language_and_window() {
     for lang in ["en", "de", "es", "fr", "ja", "pt-PT", "zh-Hans"] {
         for (size, named) in [(SIZE, false), (SIZE, true), (vec2(480.0, 420.0), false), (vec2(480.0, 420.0), true), (vec2(480.0, 240.0), true)] {

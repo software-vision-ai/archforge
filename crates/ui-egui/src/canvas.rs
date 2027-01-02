@@ -503,13 +503,13 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
             });
         }
         let idle = shell.canvas.gesture.is_none();
-        let words =
-            ui.input(|i| i.pointer.hover_pos()).and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
-                Some(OnTop::Part(t)) => t.hover.clone(),
-                Some(OnTop::Label(b)) => idle.then(|| b.whole.clone()),
-                Some(OnTop::Card) => None,
-                None => shell.canvas.extra_labels.iter().rev().find(|l| idle && l.rect.contains(at)).map(|l| l.hover.clone()),
-            });
+        let reached = ui.input(|i| i.pointer.hover_pos()).filter(|_| ui.rect_contains_pointer(r));
+        let words = reached.and_then(|at| match on_top(at, &drawn.cards, &shell.canvas.card_parts, &shell.canvas.card_labels) {
+            Some(OnTop::Part(t)) => t.hover.clone(),
+            Some(OnTop::Label(b)) => idle.then(|| b.whole.clone()),
+            Some(OnTop::Card) => None,
+            None => shell.canvas.extra_labels.iter().rev().find(|l| idle && l.rect.contains(at)).map(|l| l.hover.clone()),
+        });
         if let Some(words) = words {
             let _ = resp.clone().on_hover_text_at_pointer(words);
         }

@@ -749,7 +749,8 @@ package.
     `workspace.canvas.gestureHint`. Let go: `document.inspect` gives "Add include" as `undo` and the include as selection,
     `uml.relationship.list` its ends and `diagram.get` one edge. One undo takes both back, one redo brings both. The
     same with Include of `strip.menu.model`, zoomed and scrolled, in both themes.
-  - Draw it again: "Reserve a book includes Find a copy already", the line is selected and `undo` is as before.
+  - Take the tool again, as after every line, and draw the same: "Reserve a book includes Find a copy already", the line
+    is selected and `undo` is as before.
     `$V exec diagram.disconnect` its edge and draw once more: `undo` is "Draw include", and the include is there once.
   - Let go on `Reserve a book`, `Member`, the note and an empty spot: nothing is made, and `workspace.canvas.notice` says
     "Drop the line on the use case to include". Press on `Member`, the note and an empty spot: it says "Draw an include
@@ -757,13 +758,13 @@ package.
   - The circle: `$V exec uml.include.add` from `Find a copy` to `Look up a shelf` and on to `Check availability`, then drag
     from `Check availability` to `Reserve a book`. `workspace.include-cycle.said` names the two between, `.pair` has
     the arrow "Check availability → Reserve a book", and `.left` is "No relationship was created." Close it by
-    `.close`, by Enter and by Escape: `revision` of `document.inspect` is as before, and Escape then puts the tool
-    down. In German, and with `launch --size 1000x600` and names of 200 letters, `.close` stays in sight.
+    `.close`, by Enter and by Escape: `revision` of `document.inspect` is as before, and Ctrl+Z at once undoes the last
+    step. In German, and with `launch --size 1000x600` and names of 128 letters, `.close` stays in sight.
   - Select a line and drag `workspace.canvas.line-end.target` onto another use case: `uml.relationship.list` has the
     same id with the new end. Onto one that would close the circle: `.left` is "The relationship was not changed.", and
     the line is where it was. Onto one the use case includes already: the canvas says so.
-  - `uml.association.add` of `Member` and `Reserve a book` leaves the tool's kind as it is. Take the tool on a structure
-    diagram: it shows the kind taken there. `diagram.connect` an include on a structure diagram: refused.
+  - Take the tool on a structure diagram: it shows the kind taken there, and back on `Goals` it is Include again.
+    `diagram.connect-all` of a structure diagram adds no include.
   - While a drag holds over a use case, `element.remove` that one: the line follows the pointer, and letting go makes
     nothing. Take the tool again and have an agent add the same include while you drag: letting go draws its line.
 

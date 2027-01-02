@@ -270,7 +270,7 @@ pub(crate) fn live_line(cx: &CtxRef, paint: &egui::Painter, p: &Palette, view: V
     let landing = landing(cx, from_node, cx.canvas.over);
     let ([_, mark], dashed) = On::UseCases.chosen(cx.notation_states).look();
     let z = view.zoom;
-    let dashes = |line: &[Pos2], stroke: Stroke| egui::Shape::dashed_line(line, stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5));
+    let dashes = |line: &[Pos2], stroke: Stroke| egui::Shape::dashed_line(line, stroke, 6.0 * z.max(0.5), 4.0 * z.max(0.5));
     let arrow = |tip: Pos2, back: Pos2, stroke: Stroke| line_mark(paint, mark, tip, back, stroke, z, p.canvas);
     let end = outline(cx.canvas.over.and_then(|n| store.by_uuid(n)));
     if let (Some(end), Some(rect), true) = (end, target, landing.as_ref().is_some_and(Landing::takes)) {
