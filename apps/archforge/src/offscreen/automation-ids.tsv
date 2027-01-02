@@ -3704,7 +3704,9 @@ workspace-include-properties	button	workspace.tools.note
 workspace-include-properties	button	workspace.tools.link
 workspace-include-properties	button	workspace.tools.actor
 workspace-include-properties	button	workspace.tools.use-case
+workspace-include-properties	button	workspace.tools.system-boundary
 workspace-include-properties	button	workspace.tools.relationship
+workspace-include-properties	button	workspace.tools.system-boundary-kinds
 workspace-include-properties	button	workspace.tools.relationship-kinds
 workspace-include-properties	toggle	workspace.tools.grid
 workspace-include-properties	button	workspace.tools.arrange
@@ -3786,7 +3788,9 @@ workspace-include-goal	button	workspace.tools.note
 workspace-include-goal	button	workspace.tools.link
 workspace-include-goal	button	workspace.tools.actor
 workspace-include-goal	button	workspace.tools.use-case
+workspace-include-goal	button	workspace.tools.system-boundary
 workspace-include-goal	button	workspace.tools.relationship
+workspace-include-goal	button	workspace.tools.system-boundary-kinds
 workspace-include-goal	button	workspace.tools.relationship-kinds
 workspace-include-goal	toggle	workspace.tools.grid
 workspace-include-goal	button	workspace.tools.arrange
