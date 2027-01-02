@@ -208,7 +208,7 @@ fn an_empty_expression_and_an_element_outside_the_model_are_refused_changing_not
 fn every_constraint_rule_refused_carries_its_reason_typed() {
     use archforge_engine::{EngineError, Reason};
     let mut s = session();
-    let [_, order, _, total, d, on, _] = shop(&mut s);
+    let [sales, order, _, total, d, on, _] = shop(&mut s);
     let c = run(&mut s, "uml.constraint.add", json!({ "context": order, "expression": "x" }));
     let check = |s: &mut S, cmd: &str, p: Json, reason: Option<Reason>, english: &str| {
         let before = picture(s.doc());
@@ -227,6 +227,18 @@ fn every_constraint_rule_refused_carries_its_reason_typed() {
     let outside = "is outside this model; a constraint names a package";
     check(&mut s, "uml.constraint.add", made(json!([order, d])), Some(Reason::NotConstrainable), outside);
     check(&mut s, "uml.constraint.set", changed(json!([on])), Some(Reason::NotConstrainable), outside);
+    let goals = ["Reserve", "Check"].map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": order, "name": name })));
+    let include = run(&mut s, "uml.include.add", json!({ "including": goals[0], "included": goals[1] }));
+    let other = run(&mut s, "uml.package.add", json!({ "name": "Shared" }));
+    let at = s.token();
+    let at = json!({ "history": at.history, "revision": at.revision });
+    let import = json!({ "importing_package": sales, "imported_package": other, "visibility": "public", "expected_revision": at });
+    let import = run(&mut s, "uml.package-import.add", import);
+    for (line, what) in [(include, "an include"), (import, "an element")] {
+        let e = refused(&mut s, "uml.constraint.add", made(json!([line])));
+        assert!(e.contains(&format!("is {what}; a constraint names a package")) && !e.contains("a relationship"), "{e}");
+        assert!(e.contains("an association, a generalization, a dependency, an interface realization or a template binding"), "{e}");
+    }
     let twice = || Some(Reason::NamedTwice { kind: "constrained element", name: total.clone() });
     check(&mut s, "uml.constraint.add", made(json!([order, total, total])), twice(), "is named twice; name each element once");
     let most = Some(Reason::TooMany { kind: "constrained element", max: 256 });

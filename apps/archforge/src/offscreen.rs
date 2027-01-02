@@ -1,4 +1,5 @@
 mod drawn_links;
+mod includes;
 mod link_objects;
 mod new_element;
 #[cfg(test)]
@@ -96,6 +97,9 @@ screens! {
     "workspace-cannot-move-use-case" => WorkspaceCannotMoveUseCase,
     "workspace-use-case-lines" => WorkspaceUseCaseLines,
     "workspace-use-case-line-dragged" => WorkspaceUseCaseLineDragged,
+    "workspace-include-lines" => WorkspaceIncludeLines,
+    "workspace-include-dragged" => WorkspaceIncludeDragged,
+    "workspace-include-cycle" => WorkspaceIncludeCycle,
     "workspace-use-case-association" => WorkspaceUseCaseAssociation,
     "workspace-use-case-actors" => WorkspaceUseCaseActors,
     "workspace-packages" => WorkspacePackages,
@@ -358,6 +362,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if use_cases::SCREENS.contains(&screen) {
         use_cases::reach(&mut harness, screen)?;
+    }
+    if includes::SCREENS.contains(&screen) {
+        includes::reach(&mut harness, screen)?;
     }
     if object_picker::SCREENS.contains(&screen) {
         object_picker::reach(&mut harness, screen)?;
@@ -807,7 +814,8 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     }
     let actors = [Screen::WorkspaceActors, Screen::WorkspaceActorProperties, Screen::WorkspaceActorFigures];
     let goals = use_cases::SCREENS.contains(&screen) || new_element::USE_CASE_SCREENS.contains(&screen);
-    if actors.contains(&screen) || new_element::ACTOR_SCREENS.contains(&screen) || goals {
+    let includes = includes::SCREENS.contains(&screen);
+    if actors.contains(&screen) || new_element::ACTOR_SCREENS.contains(&screen) || goals || includes {
         testing::adopt_project(&mut shell);
         let services = sample_use_case_diagram(&mut shell)?;
         let member = sample_actors(&mut shell, services)?;
@@ -820,6 +828,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         }
         if goals {
             use_cases::sample(&mut shell, services, &member, screen)?;
+        }
+        if includes {
+            includes::sample(&mut shell, services, &member, screen)?;
         }
     }
     if matches!(screen, Screen::WorkspaceNewDiagramContext | Screen::WorkspaceDeleteContext) {

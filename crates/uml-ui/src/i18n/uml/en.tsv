@@ -679,6 +679,7 @@ str		A line's end moves onto a classifier, never onto a package	A line's end mov
 str		Drag onto another class to move this end	Drag onto another class to move this end
 str		Drag onto another object to move this end	Drag onto another object to move this end
 str		Drag onto another actor or use case to move this end	Drag onto another actor or use case to move this end
+str		Drag onto another use case to move this end	Drag onto another use case to move this end
 str		An association class does not join itself	An association class does not join itself
 str		A package cannot import itself	A package cannot import itself
 str		A package cannot merge itself	A package cannot merge itself
@@ -702,6 +703,9 @@ str		Let go to associate this actor and this use case	Let go to associate this a
 str		Draw the line from an actor to a use case, or from a use case to an actor	Draw the line from an actor to a use case, or from a use case to an actor
 str		Drop the line on a use case	Drop the line on a use case
 str		Drop the line on an actor	Drop the line on an actor
+str		Draw an include from a use case to the use case it includes	Draw an include from a use case to the use case it includes
+str		Drop the line on the use case to include	Drop the line on the use case to include
+str		Let go to include this use case	Let go to include this use case
 str		Let go to move this end here	Let go to move this end here
 str		Drop this end on another use case	Drop this end on another use case
 str		Drop this end on another actor	Drop this end on another actor
@@ -711,6 +715,9 @@ str		A use case cannot include itself	A use case cannot include itself
 str		{including} includes {included} already	{including} includes {included} already
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} already includes {including}. A use case cannot include itself, even through another use case.
 str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.
+str		This would create an include cycle	This would create an include cycle
+str		No relationship was created.	No relationship was created.
+str		The relationship was not changed.	The relationship was not changed.
 plural		{n} more use case	{n} more use case|{n} more use cases
 str		An interface specializes only an interface	An interface specializes only an interface
 str		A class cannot specialize an interface	A class cannot specialize an interface
@@ -728,6 +735,8 @@ str		That one specializes this one already, which would make a cycle	That one sp
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.
 str		Add association	Add association
 str		Draw association	Draw association
+str		Add include	Add include
+str		Draw include	Draw include
 str		Add dependency	Add dependency
 str		Add generalization	Add generalization
 str		Add interface realization	Add interface realization
@@ -819,9 +828,11 @@ str		Package access	Package access
 str		Package import «import»: from the importing package to the imported one, its members passed on	Package import «import»: from the importing package to the imported one, its members passed on
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Package access «access»: from the importing package to the imported one, its members kept to it
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Package merge «merge»: from the receiving package to the merged one, its contents merged into it
+str		Include «include»: from the including use case to the included one	Include «include»: from the including use case to the included one
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
+str		«include»	«include»
 str		Add package import	Add package import
 str		Add package access	Add package access
 str		Add package merge	Add package merge
@@ -977,6 +988,7 @@ str		Interface realization	Interface realization
 str		Generalization · model	Generalization · model
 str		Include	Include
 str		Include · model	Include · model
+str		Included by	Included by
 str		Implementing class	Implementing class
 str		Interface realization · model	Interface realization · model
 str		A set groups generalizations of one class.	A set groups generalizations of one class.
@@ -1399,3 +1411,4 @@ str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	H
 str	access	model.relate.package-access	J
 str	access	model.relate.package-merge	U
+str	access	model.relate.include	I

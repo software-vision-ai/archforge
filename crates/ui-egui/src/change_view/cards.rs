@@ -89,7 +89,8 @@ fn card(shell: &mut Shell, clip: &egui::Ui, p: &Palette, universe: &Universe, (b
     paint.hline(body.x_range(), body.top() + BAND, Stroke::new(1.0, p.border));
     ux::text_mid(&paint, body.left() + 20.0, body.top() + BAND / 2.0, head, types::UI, p.text, Some((body.width() - 40.0).max(0.0)));
     let line = Rect::from_min_size(body.min + vec2(MARK, IDENTITY), vec2((body.width() - MARK - INSET).max(0.0), ROWS_AT - IDENTITY - 14.0));
-    let marked = sides.before.as_ref().zip(sides.after.as_ref()).is_some_and(|(a, b)| b.renamed_from(a) || a.class != b.class);
+    let both = sides.before.as_ref().zip(sides.after.as_ref());
+    let marked = both.is_some_and(|(a, b)| b.renamed_from(a) || a.class != b.class || summary::joins_others(sides));
     if marked {
         mark(&paint, p, line, before);
     }
@@ -175,7 +176,8 @@ fn heading(uis: &[&'static dyn NotationUi], kind: ListKind) -> String {
 }
 
 fn row_words(uis: &[&'static dyn NotationUi], universe: &Universe, kind: ListKind, row: &ListRow) -> String {
-    let name = said(&row.name).unwrap_or_else(|| kind_label_by(uis, universe, row.class, row.worded_by));
+    let incoming = || row.incoming.then(|| of_class(uis, row.class)?.kind_word_incoming(row.class)).flatten();
+    let name = said(&row.name).or_else(incoming).unwrap_or_else(|| kind_label_by(uis, universe, row.class, row.worded_by));
     match &row.to {
         Some((_, to)) if kind == ListKind::Relationships => {
             let to = said(to).unwrap_or_else(|| tr("Unnamed"));

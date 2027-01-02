@@ -324,7 +324,8 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    fn line_start_problem(&self, cx: &CtxRef, store: &Store, tool: &'static str, element: Obj) -> Option<String> {
+    fn line_start_problem(&self, cx: &CtxRef, store: &Store, tool: &'static str, element: Option<Obj>) -> Option<String> {
+        let element = element?;
         match tool {
             crate::uml_relate::TOOL => crate::uml_relate::start_problem(cx, store, element),
             crate::uml_link_draw::TOOL => crate::uml_link_draw::start_problem(store, element),
@@ -1457,6 +1458,10 @@ impl NotationUi for UmlUi {
         Some(if is_private(literal) { tr("Package access") } else { tr("Package import") })
     }
 
+    fn kind_word_incoming(&self, class: archforge_mof::ClassId) -> Option<String> {
+        (class == archforge_uml::INCLUDE).then(|| tr("Included by"))
+    }
+
     fn list_heading(&self, class: archforge_mof::ClassId) -> Option<String> {
         Some(match class {
             c if c == archforge_uml::PROPERTY => tr("Attributes"),
@@ -1585,6 +1590,7 @@ impl NotationUi for UmlUi {
         crate::uml_convert::draw(cx, ui, p);
         crate::uml_new_element::draw(cx, ui, p);
         crate::uml_move_use_case::draw(cx, ui, p);
+        crate::uml_include_cycle::draw(cx, ui, p);
     }
 }
 

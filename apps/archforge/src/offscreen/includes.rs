@@ -1,0 +1,53 @@
+use egui::Event;
+use serde_json::{Value, json};
+
+use super::{Screen, use_cases, versions};
+use archforge_ui_egui::{Shell, testing};
+
+pub(super) const SCREENS: [Screen; 3] = [Screen::WorkspaceIncludeLines, Screen::WorkspaceIncludeDragged, Screen::WorkspaceIncludeCycle];
+
+const RESERVE: &str = "Reserve a book";
+const RENEW: &str = "Renew a loan";
+const CHECK: &str = "Check availability";
+
+pub(super) fn sample(shell: &mut Shell, services: archforge_mof::Uuid, member: &Value, screen: Screen) -> Result<(), String> {
+    let diagram = shell.canvas.active.ok_or("the use case diagram")?.to_string();
+    let note = testing::run(shell, "diagram.get", json!({ "diagram": diagram }))?["nodes"][0]["id"].clone();
+    testing::run(shell, "diagram.unplace", json!({ "nodes": [note] }))?;
+    testing::run(shell, "diagram.place", json!({ "diagram": diagram, "element": member, "x": 60, "y": 200 }))?;
+    let mut goal = |name: &str, x: i32, y: i32| {
+        let made = testing::run(shell, "uml.use-case.add", json!({ "owner": services.to_string(), "name": name }))?["id"].clone();
+        testing::run(shell, "diagram.place", json!({ "diagram": diagram, "element": made, "x": x, "y": y }))?;
+        Ok::<Value, String>(made)
+    };
+    let (reserve, renew) = (goal(RESERVE, 220, 80)?, goal(RENEW, 220, 360)?);
+    let (check, find) = (goal(CHECK, 520, 220)?, goal("Find a copy", 520, 440)?);
+    for actor in [&reserve, &renew] {
+        testing::run(shell, "uml.association.add", json!({ "from": member, "to": actor }))?;
+    }
+    let again = (screen != Screen::WorkspaceIncludeDragged).then_some((&renew, &check));
+    for (including, included) in [(&reserve, &check), (&check, &find)].into_iter().chain(again) {
+        testing::run(shell, "uml.include.add", json!({ "including": including, "included": included }))?;
+    }
+    testing::run(shell, "diagram.connect-all", json!({ "diagram": diagram }))?;
+    testing::run(shell, "view.select", json!({ "ids": [] }))?;
+    let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))
+}
+
+pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
+    let ends = match screen {
+        Screen::WorkspaceIncludeDragged => [RENEW, CHECK],
+        Screen::WorkspaceIncludeCycle => [CHECK, RESERVE],
+        _ => return Ok(()),
+    };
+    versions::click(h, "workspace.tools.relationship-kinds")?;
+    versions::click(h, "workspace.relate.include")?;
+    let at = use_cases::drag_between(h, ends)?;
+    if screen == Screen::WorkspaceIncludeCycle {
+        h.event(Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.event(Event::PointerGone);
+        h.run();
+    }
+    Ok(())
+}

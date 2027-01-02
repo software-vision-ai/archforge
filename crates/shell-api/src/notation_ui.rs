@@ -418,6 +418,10 @@ pub trait NotationUi: Sync {
         let _ = (class, prop, literal);
         None
     }
+    fn kind_word_incoming(&self, class: ClassId) -> Option<String> {
+        let _ = class;
+        None
+    }
     fn list_heading(&self, class: ClassId) -> Option<String> {
         let _ = class;
         None

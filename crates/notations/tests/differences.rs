@@ -2505,11 +2505,33 @@ fn an_include_is_told_by_both_names_and_listed_at_both_use_cases() {
         let sides = sides(&made, &moved, of);
         [&sides.lists.before, &sides.lists.after].map(|side| {
             let rows = side.iter().filter(|l| l.kind == ListKind::Relationships).flat_map(|l| &l.rows);
-            rows.map(|row| (row.class, row.to.clone().unwrap().1, row.change)).collect::<Vec<_>>()
+            rows.map(|row| (row.class, row.to.clone().unwrap().1, row.incoming, row.change)).collect::<Vec<_>>()
         })
     };
-    let row = |to: &str, change| vec![(archforge_uml::INCLUDE, said(to), Some(change))];
-    assert_eq!(joined(&reserve), [row("Check availability", ChangeKind::Removed), vec![]]);
-    assert_eq!(joined(&check), [row("Reserve a book", ChangeKind::Removed), vec![]]);
-    assert_eq!(joined(&find), [vec![], row("Renew a loan", ChangeKind::Added)]);
+    let row = |to: &str, incoming, change| vec![(archforge_uml::INCLUDE, said(to), incoming, Some(change))];
+    assert_eq!(joined(&reserve), [row("Check availability", false, ChangeKind::Removed), vec![]]);
+    assert_eq!(joined(&check), [row("Reserve a book", true, ChangeKind::Removed), vec![]]);
+    assert_eq!(joined(&find), [vec![], row("Renew a loan", true, ChangeKind::Added)]);
+}
+
+#[test]
+fn a_relationship_moved_to_other_elements_says_so_on_its_own_card() {
+    let (mut s, shop, order, _) = uml_project();
+    let [line, invoice] = ["OrderLine", "Invoice"].map(|n| run(&mut s, "uml.class.add", json!({ "package": shop, "name": n })));
+    let goals = ["Reserve a book", "Check availability", "Find a copy"].map(|n| run(&mut s, "uml.use-case.add", json!({ "owner": shop, "name": n })));
+    let include = run(&mut s, "uml.include.add", json!({ "including": goals[0], "included": goals[1] }));
+    let is_a = run(&mut s, "uml.generalization.add", json!({ "specific": order, "general": line }));
+    let holds = run(&mut s, "uml.association.add", json!({ "from": order, "to": line }));
+    let before = state(&s);
+    let moved = |after: &Rows, id: &str| sides(&before, after, id).lists.ends_moved;
+    run(&mut s, "uml.use-case.rename", json!({ "use_case": goals[1], "name": "Check the shelf" }));
+    run(&mut s, "uml.class.rename", json!({ "class": line, "name": "Line" }));
+    run(&mut s, "element.describe", json!({ "element": include, "text": "Always." }));
+    assert!([&include, &is_a, &holds, &order].iter().all(|id| !moved(&state(&s), id)), "renamed and described, they join the same");
+    run(&mut s, "uml.relationship.reconnect", json!({ "relationship": include, "end": "target", "class": goals[2] }));
+    run(&mut s, "uml.relationship.reconnect", json!({ "relationship": is_a, "end": "source", "class": invoice }));
+    run(&mut s, "uml.relationship.reconnect", json!({ "relationship": holds, "end": "target", "class": order }));
+    let after = state(&s);
+    assert_eq!([&include, &is_a, &holds, &order].map(|id| moved(&after, id)), [true, true, false, false], "an association lists its ends as members");
+    assert!(sides(&before, &after, &holds).lists.member_changes > 0);
 }

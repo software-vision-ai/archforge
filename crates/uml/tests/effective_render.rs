@@ -1,17 +1,17 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_diagram::figure::{Card, Row, Text};
+use archforge_diagram::figure::{Card, EndMark, Row, Text};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value};
 use archforge_uml::effective::render::{Rendered, TYPE_UNRESOLVED, render};
 use archforge_uml::effective::{EffectiveResult, Inspected, ResultContext, resolve};
-use archforge_uml::figures::member_text;
+use archforge_uml::figures::{LineKind, member_text};
 use archforge_uml::findings::FindingStatus;
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::{
-    ACTOR, ASSOCIATION, CLASS, COMPONENT, DEPENDENCY, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION, PACKAGE,
-    PACKAGE_MERGE, PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, USE_CASE, VisibilityKind, association, class, classifier, component, dependency,
-    feature, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, package, package_merge, packageable_element, signal,
-    typed_element, use_case,
+    ACTOR, ASSOCIATION, CLASS, COMPONENT, DEPENDENCY, INCLUDE, INSTANCE_SPECIFICATION, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL, OPERATION,
+    PACKAGE, PACKAGE_MERGE, PRIMITIVE_TYPE, PROPERTY, RECEPTION, SIGNAL, USE_CASE, VisibilityKind, association, class, classifier, component,
+    dependency, feature, include, literal_integer, literal_unlimited_natural, multiplicity_element, named_element, package, package_merge,
+    packageable_element, signal, typed_element, use_case,
 };
 
 fn id(n: u8) -> Uuid {
@@ -34,7 +34,7 @@ fn element(st: &mut Store, kind: ClassId, n: u8, name: &str, owner: Option<(Obj,
     if let Some((owner, prop)) = owner {
         st.push(owner, prop, Value::Ref(e)).unwrap();
     }
-    if ![PROPERTY, OPERATION, RECEPTION].contains(&kind) {
+    if ![INCLUDE, PROPERTY, OPERATION, RECEPTION].contains(&kind) {
         st.set(e, packageable_element::VISIBILITY, Value::Enum(VisibilityKind::Public.index())).unwrap();
     }
     e
@@ -179,6 +179,21 @@ fn a_use_case_inside_a_classifier_is_a_generic_card_merged_with_its_like() {
             assert_eq!(goal.compartments, vec![vec![row(path, false)]], "P{package}: {name}");
         }
     }
+}
+
+#[test]
+fn an_include_is_a_line_with_its_keyword_between_its_use_cases_cards() {
+    let mut st = store();
+    let shop = element(&mut st, PACKAGE, 1, "Shop", None);
+    let [reserve, check] =
+        [(10, "Reserve"), (11, "Check")].map(|(n, name)| element(&mut st, USE_CASE, n, name, Some((shop, package::PACKAGED_ELEMENT))));
+    let include = element(&mut st, INCLUDE, 12, "", Some((reserve, use_case::INCLUDE)));
+    st.set(include, include::ADDITION, Value::Ref(check)).unwrap();
+    let rendered = render(&st, &of(&st, 1), &mut Budget::new(), &said).unwrap();
+    assert_eq!((rendered.cards.len(), rendered.findings.len()), (2, 2), "the use cases, and no card for the include");
+    let [line] = &rendered.lines[..] else { panic!("{:?}", rendered.lines) };
+    assert_eq!((line.kind, line.line.keyword.as_deref(), line.line.dashed), (LineKind::Include, Some("«include»"), true));
+    assert_eq!([&line.line.ends[0].mark, &line.line.ends[1].mark], [&EndMark::None, &EndMark::OpenArrow]);
 }
 
 #[test]

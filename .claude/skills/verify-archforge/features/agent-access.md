@@ -40,7 +40,8 @@ Manual: `docs/manual/07-agents.md`.
   `uml_relationship_reconnect`; what UML rules out and what Archforge does not make are refused, each with its own
   reason, and no edit gives two associated use cases a subject in common (UC-31 there).
 - AA-13: a use case includes another with `uml_include_add`, either end or both are moved with `uml_relationship_reconnect`,
-  and what would close a circle, or include a use case a second time, is refused by the names of the use cases (UC-34 there).
+  and what would close a circle, or include a use case a second time, is refused by the names of the use cases (UC-34
+  there). `diagram_connect` and `diagram_connect_all` draw it on a use case diagram (UC-36 there).
 
 ## How to get to it (user POV)
 

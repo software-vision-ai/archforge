@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+pub(crate) mod aside;
 mod graph;
 
 pub use graph::graph;

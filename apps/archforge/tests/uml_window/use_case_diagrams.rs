@@ -539,7 +539,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         assert_eq!(offered, [&["select", "pan", "note", "link", "actor", "use-case"][..], &both, &["grid", "arrange"]].concat(), "{theme:?}");
         assert_eq!(
             archforge_ui_egui::model_menu::sections(h.state()),
-            [vec!["model.actor", "model.use-case"], vec!["model.relate.association"], vec!["model.note", "model.link"]],
+            [vec!["model.actor", "model.use-case"], vec!["model.relate.association", "model.relate.include"], vec!["model.note", "model.link"]],
             "{theme:?}"
         );
         let texts = |h: &mut Harness<'static, Shell>, panel| {

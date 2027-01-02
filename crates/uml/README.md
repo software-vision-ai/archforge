@@ -7,7 +7,7 @@ written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
-`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and associations whose ends are all of these two (`participations::is_drawn_between_both`, AR-977), and classes and components, each a system boundary (`Tone::Boundary`, AR-974, see *System boundaries*), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show actors, each a stick figure (`Tone::Stick`) of `actor_size` whose outline is the figure and its name (AR-1073), and use cases, each an ellipse (`Tone::Ellipse`) of `USE_CASE_SIZE` that is its own outline, whatever owns it (AR-973), and associations whose ends are all of these two (`participations::is_drawn_between_both`, AR-977), and includes, a dashed line with an open arrow and «include» (AR-978), and classes and components, each a system boundary (`Tone::Boundary`, AR-974, see *System boundaries*), and nothing else yet (`USE_CASE_FIGURES`), have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
@@ -17,7 +17,7 @@ rename, list}`, `uml.class.{add, rename, list}`; `actors::{specs, actors}`: `uml
 type and no classifier of an object, a constraint or a nesting, and at an end of no relationship but an association with a use case (see *Participations*), so none of `CLASSIFIERS`; a name told apart from its siblings', whatever the
 case; `components::{specs, components}`: `uml.component.{add, rename, move, list}` (AR-974), see *Components*; `use_cases::{specs, all, owned, classifier_owner, subjects, offered, can_be_subject, is_owning_classifier, owner_problem, problem_text, candidates,
 possible_owners, OwnerProblem, stranding, owner_removal, OwnerRemoval, owner_kept_by_others, owners_called_as}`: `uml.use-case.{add, rename, move, list, owners}` and `uml.use-case.subject.{add, remove}` (AR-973), see *Use cases*;
-`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; `inclusions::{specs, problem, ends, included, including, Choice, Kept, Problem, Way}`: `uml.include.add` (AR-978), see *Inclusions*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
+`participations::{of, between, joining, takes_part, is_drawn_between_both, join_problem, move_problem, subject_problem, associated_goals, Participation, Problem}` (AR-977), see *Participations*; `inclusions::{specs, problem, ends, included, including, Choice, InclusionRule, Kept, Problem, Way}`: `uml.include.add` (AR-978), see *Inclusions*; removing a package or a class goes through `element.remove`, with its views); pure, builds for
 the portable target.
 
 **Binding rules.** The metamodel is data read at build time and compiled in; nothing
@@ -801,7 +801,8 @@ too.
 
 `uml.relationship.reconnect` moves either end of an include, or both with `other`, as it moves an association's. The include goes
 to the use case that includes and keeps its id, its description and its lines. `INCLUDE` is not among `RELATIONSHIPS`, the
-relationships between classifiers that a constraint or a structure diagram takes, and no diagram draws one yet.
+relationships between classifiers that a constraint or a structure diagram takes. Only a use case diagram draws one
+(`UmlNotation::connects`), from the including use case to the included one.
 
 `revalidation::commit_check` reads each finished change, a batch as a whole, and refuses one that closes a circle with an
 include that it wrote. It leaves every other include alone. So a file with a circle, or with one pair twice, opens, takes every
@@ -943,7 +944,7 @@ So does an element import of the receiving package's element that its merges mak
 A cancel during the merge part stops the request as `Stopped::Cancelled` (`merge::Failed::Cancelled`).
 
 **A package's relationships** (AR-655, 398-F). Last, `resolve` adds the associations,
-generalizations, dependencies (realizations among them), imports and merges that touch the result:
+generalizations, dependencies (realizations among them), includes, imports and merges that touch the result:
 those the package owns, as its own or its merges' result, and those with an end at, or held by, an
 element record's source. The imports and merges its routes follow are provenance, not relationships.
 Each is a result keyed `Role::Relationship` by its metatype and the authored relationships it is made

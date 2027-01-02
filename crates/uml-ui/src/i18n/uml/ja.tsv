@@ -680,6 +680,7 @@ str		A line's end moves onto a classifier, never onto a package	線の端は分�
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
 str		Drag onto another object to move this end	別のオブジェクトへドラッグしてこの端を移動
 str		Drag onto another actor or use case to move this end	別のアクターまたはユースケースへドラッグしてこの端を移動
+str		Drag onto another use case to move this end	別のユースケースへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		A package cannot import itself	パッケージは自分自身をインポートできません
 str		A package cannot merge itself	パッケージは自分自身をマージできません
@@ -703,6 +704,9 @@ str		Let go to associate this actor and this use case	離すと、このアク�
 str		Draw the line from an actor to a use case, or from a use case to an actor	線は、アクターからユースケースへ、またはユースケースからアクターへ引いてください
 str		Drop the line on a use case	線はユースケースの上で離してください
 str		Drop the line on an actor	線はアクターの上で離してください
+str		Draw an include from a use case to the use case it includes	包含は、ユースケースから、それが包含するユースケースへ引いてください
+str		Drop the line on the use case to include	線は、包含するユースケースの上で離してください
+str		Let go to include this use case	離すと、このユースケースが包含されます
 str		Let go to move this end here	離すと、この端がここへ移ります
 str		Drop this end on another use case	この端は別のユースケースの上で離してください
 str		Drop this end on another actor	この端は別のアクターの上で離してください
@@ -712,6 +716,9 @@ str		A use case cannot include itself	ユースケースは自分自身を包含
 str		{including} includes {included} already	{including} はすでに {included} を包含しています
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} はすでに {including} を包含しています。ユースケースは、他のユースケースを経由しても、自分自身を包含できません。
 str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} は {goals} を経由して、すでに {including} を包含しています。ユースケースは、他のユースケースを経由しても、自分自身を包含できません。
+str		This would create an include cycle	これにより包含が循環します
+str		No relationship was created.	リレーションシップは作成されませんでした。
+str		The relationship was not changed.	リレーションシップは変更されていません。
 plural		{n} more use case	他 {n} 個のユースケース
 str		An interface specializes only an interface	インターフェースはインターフェースだけを特化します
 str		A class cannot specialize an interface	クラスはインターフェースを特化できません
@@ -729,6 +736,8 @@ str		That one specializes this one already, which would make a cycle	それは�
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} は final です。特化することはできません。先にプロパティで「サブクラスなし」をオフにしてください。
 str		Add association	関連を追加
 str		Draw association	関連を描く
+str		Add include	包含を追加
+str		Draw include	包含を描く
 str		Add dependency	依存を追加
 str		Add generalization	汎化を追加
 str		Add interface realization	インターフェース実現を追加
@@ -820,9 +829,11 @@ str		Package access	パッケージアクセス
 str		Package import «import»: from the importing package to the imported one, its members passed on	パッケージインポート «import»：インポートするパッケージからインポートされるパッケージへ、メンバーを先へ渡す
 str		Package access «access»: from the importing package to the imported one, its members kept to it	パッケージアクセス «access»：インポートするパッケージからインポートされるパッケージへ、メンバーはそのパッケージ内に留める
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	パッケージマージ «merge»：受け取るパッケージからマージされるパッケージへ、その内容を受け取る側にマージする
+str		Include «include»: from the including use case to the included one	包含 «include»：包含する側のユースケースから包含される側へ
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
+str		«include»	«include»
 str		Add package import	パッケージインポートを追加
 str		Add package access	パッケージアクセスを追加
 str		Add package merge	パッケージマージを追加
@@ -978,6 +989,7 @@ str		Interface realization	インターフェース実現
 str		Generalization · model	汎化 · モデル
 str		Include	包含
 str		Include · model	包含 · モデル
+str		Included by	包含元
 str		Implementing class	実装クラス
 str		Interface realization · model	インターフェース実現 · モデル
 str		A set groups generalizations of one class.	セットは 1 つのクラスへの汎化をまとめます。
@@ -1400,3 +1412,4 @@ str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	H
 str	access	model.relate.package-access	J
 str	access	model.relate.package-merge	U
+str	access	model.relate.include	I
