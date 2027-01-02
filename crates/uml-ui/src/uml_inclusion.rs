@@ -39,13 +39,8 @@ impl Kind for Including {
             _ => (Kept::Including(across), tr("included already")),
         };
         let choice = Choice::of(store, kept, Some(i));
-        let in_short = |problem: Problem| match problem {
-            Problem::Itself => tr_ctx("use case", "itself"),
-            Problem::Again(_) => again.clone(),
-            Problem::Circle(_) => tr("would create a cycle"),
-        };
         let written = self.ends(store, i).filter(|ends| ends.get(1 - side) == Some(&across)).and_then(|ends| ends.get(side).copied());
-        let why = |goal: Obj| choice.problem(goal).filter(|_| Some(goal) != written).map(in_short);
+        let why = |goal: Obj| choice.problem(goal).filter(|_| Some(goal) != written).map(|problem| in_short(problem, &again));
         archforge_uml::use_cases::all(store).into_iter().map(|goal| (goal, why(goal))).collect()
     }
 
@@ -69,6 +64,14 @@ impl Kind for Including {
 
     fn moves_hint(&self) -> String {
         tr("Drag a line end onto another use case.")
+    }
+}
+
+pub(crate) fn in_short(problem: Problem, again: &str) -> String {
+    match problem {
+        Problem::Itself => tr_ctx("use case", "itself"),
+        Problem::Again(_) => again.to_string(),
+        Problem::Circle(_) => tr("would create a cycle"),
     }
 }
 

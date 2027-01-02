@@ -260,6 +260,10 @@ pub trait DiagramKind: Sync {
         let _ = (cx, ui, d);
         false
     }
+    fn tool_entered(&self, cx: &mut Ctx, d: Obj) -> bool {
+        let _ = (cx, d);
+        false
+    }
     fn popover_takes_keys(&self, key: &str) -> bool {
         let _ = key;
         false

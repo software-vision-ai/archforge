@@ -105,7 +105,9 @@ impl Relate {
             Relate::PackageImport => Some("Package import «import»: from the importing package to the imported one, its members passed on"),
             Relate::PackageAccess => Some("Package access «access»: from the importing package to the imported one, its members kept to it"),
             Relate::PackageMerge => Some("Package merge «merge»: from the receiving package to the merged one, its contents merged into it"),
-            Relate::Include => Some("Include «include»: from the including use case to the included one"),
+            Relate::Include => {
+                Some("Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include")
+            }
             _ => None,
         }
     }

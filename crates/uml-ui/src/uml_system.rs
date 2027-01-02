@@ -3,7 +3,7 @@ use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::kinds::DiagramKind;
-use archforge_shell_api::notation_ui::NotationStates;
+use archforge_shell_api::notation_ui::{NotationStates, NotationUi};
 use egui::Rect;
 
 use crate::uml_choose::{self, Choice, Words};
@@ -106,18 +106,20 @@ impl Choice for Existing {
         "workspace.choose-system"
     }
 
-    fn words(&self) -> Words {
+    fn words(&self, _: &[&'static dyn NotationUi], _: &Store) -> Words {
         Words {
             title: tr("Choose a system"),
             line: tr("Select a class or component from Models."),
             search: tr("Find a system"),
             nothing: tr("The model has no class and no component yet. Choose New class or New component in the menu of System boundary."),
             no_match: tr("No class or component matches. Type another name or package."),
+            asks: None,
         }
     }
 
-    fn offered(&self, store: &Store) -> Vec<Obj> {
-        store.by_uuid(self.diagram).map(|d| archforge_uml::contexts::systems(store, d)).unwrap_or_default()
+    fn offered(&self, store: &Store) -> Vec<(Obj, Option<String>)> {
+        let systems = store.by_uuid(self.diagram).map(|d| archforge_uml::contexts::systems(store, d));
+        systems.into_iter().flatten().map(|system| (system, None)).collect()
     }
 
     fn over(&self, store: &Store) -> Option<String> {
@@ -135,6 +137,7 @@ pub(crate) fn place(cx: &mut Ctx, d: Obj, at: (f64, f64)) {
     let made = match chosen(cx.notation_states) {
         System::Existing => {
             let Some(diagram) = cx.session.as_ref().and_then(|s| s.doc().uuid(d).ok()) else { return };
+            cx.canvas.tool = Tool::Select;
             return uml_choose::open(cx, Box::new(Existing { diagram, at }));
         }
         System::NewClass => uml_new_element::CLASS,

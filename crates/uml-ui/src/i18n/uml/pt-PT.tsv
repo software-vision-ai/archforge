@@ -725,6 +725,19 @@ str		Drop the line on an actor	Largue a linha num ator
 str		Draw an include from a use case to the use case it includes	Trace uma inclusão de um caso de uso para o caso de uso que ele inclui
 str		Drop the line on the use case to include	Largue a linha no caso de uso a incluir
 str		Let go to include this use case	Largue para incluir este caso de uso
+str		Include a use case	Incluir um caso de uso
+str		From {name}	De {name}
+str		Find a use case	Procurar um caso de uso
+str		Choose the included goal	Escolha o caso de uso incluído
+str		Choose a goal	Escolher um caso de uso
+str	key	Enter	Enter
+str	key	Esc	Esc
+str	button	Include	Incluir
+str		No use case matches. Type another name or owner.	Nenhum caso de uso corresponde. Escreva outro nome ou outro proprietário.
+str		This diagram shows no other use case. Cancel, and place the one to include on the diagram first.	Este diagrama não mostra nenhum outro caso de uso. Cancele e coloque primeiro no diagrama o que vai incluir.
+str		The chosen use case is no longer on this diagram.	O caso de uso escolhido já não está neste diagrama.
+str		The including use case is no longer on this diagram, so nothing was included.	O caso de uso que inclui já não está neste diagrama, por isso nada foi incluído.
+str		The diagram was removed, so nothing was included.	O diagrama foi removido, por isso nada foi incluído.
 str		Let go to move this end here	Largue para mover esta ponta para aqui
 str		Drop this end on another use case	Largue esta ponta noutro caso de uso
 str		Drop this end on another actor	Largue esta ponta noutro ator
@@ -847,7 +860,7 @@ str		Package access	Acesso a pacote
 str		Package import «import»: from the importing package to the imported one, its members passed on	Importação de pacote «import»: do pacote importador para o importado, os seus membros passados adiante
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Acesso a pacote «access»: do pacote importador para o importado, os seus membros reservados a ele
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Fusão de pacotes «merge»: do pacote recetor para o fundido, o seu conteúdo fundido nele
-str		Include «include»: from the including use case to the included one	Inclusão «include»: do caso de uso que inclui para o incluído
+str		Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include	Inclusão «include»: do caso de uso que inclui para o incluído. Com um caso de uso selecionado, Enter lista os que pode incluir
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»

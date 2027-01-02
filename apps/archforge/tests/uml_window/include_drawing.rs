@@ -663,7 +663,7 @@ fn an_ends_handle_says_that_it_moves_onto_another_goal() {
     assert!(painted_has(&h, "Drag onto another use case to move this end"), "{:?}", painted(&h));
 }
 
-fn a_thousand(chained: bool) -> (Window, String, Vec<String>) {
+pub(super) fn a_thousand(chained: bool) -> (Window, String, Vec<String>) {
     let Lending { mut h, made, .. } = reserving(ThemeKind::Light, SIZE);
     let services = made["Services"].clone();
     let d = run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": services, "name": "Many" }));
@@ -753,7 +753,7 @@ const TOOLS: [(Tool, Relate); 8] = [
 ];
 
 #[test]
-fn enter_on_the_canvas_of_a_use_case_diagram_does_nothing_with_any_tool_and_selection() {
+fn enter_on_the_canvas_of_a_use_case_diagram_does_nothing_except_with_include_and_one_goal() {
     in_both_appearances(|theme| {
         let mut l = reserving(theme, SIZE);
         let (include, edge) = included(&mut l, "Reserve a book", "Check availability");
@@ -781,6 +781,12 @@ fn enter_on_the_canvas_of_a_use_case_diagram_does_nothing_with_any_tool_and_sele
                 for held in [Modifiers::NONE, Modifiers::SHIFT] {
                     key(&mut h, Key::Enter, held);
                     h.run_steps(2);
+                    let lists = (tool, kind) == TOOLS[7] && [&[goal.as_str()][..], &[other]].contains(&chosen) && held.is_none();
+                    assert_eq!(has_id(&h, "workspace.choose-target.search"), lists, "{theme:?} {tool:?} {kind:?} {chosen:?} {held:?}");
+                    if lists {
+                        tap(&mut h, Key::Escape);
+                        h.run_steps(2);
+                    }
                     assert_eq!(all(&h), before, "{theme:?} {tool:?} {kind:?} {chosen:?} {held:?}");
                 }
             }
@@ -803,6 +809,7 @@ fn a_tools_button_and_a_row_of_models_take_enter_themselves_with_any_tool_in_han
             tap(&mut h, Key::Escape);
         }
         in_hand(&mut h, Tool::Select, Relate::Include);
+        select(&mut h, &[]);
         h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.tools.relationship")));
         h.run_steps(2);
         tap(&mut h, Key::Enter);

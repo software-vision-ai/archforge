@@ -725,6 +725,19 @@ str		Drop the line on an actor	線はアクターの上で離してください
 str		Draw an include from a use case to the use case it includes	包含は、ユースケースから、それが包含するユースケースへ引いてください
 str		Drop the line on the use case to include	線は、包含するユースケースの上で離してください
 str		Let go to include this use case	離すと、このユースケースが包含されます
+str		Include a use case	ユースケースを包含
+str		From {name}	{name} から
+str		Find a use case	ユースケースを検索
+str		Choose the included goal	包含されるユースケースを選択
+str		Choose a goal	ユースケースを選択
+str	key	Enter	Enter
+str	key	Esc	Esc
+str	button	Include	包含
+str		No use case matches. Type another name or owner.	一致するユースケースはありません。別の名前または所有者を入力してください。
+str		This diagram shows no other use case. Cancel, and place the one to include on the diagram first.	この図には他のユースケースがありません。キャンセルして、まず包含するユースケースを図に配置してください。
+str		The chosen use case is no longer on this diagram.	選択したユースケースはこの図にもうありません。
+str		The including use case is no longer on this diagram, so nothing was included.	包含する側のユースケースがこの図にもうないため、何も包含されませんでした。
+str		The diagram was removed, so nothing was included.	図が削除されたため、何も包含されませんでした。
 str		Let go to move this end here	離すと、この端がここへ移ります
 str		Drop this end on another use case	この端は別のユースケースの上で離してください
 str		Drop this end on another actor	この端は別のアクターの上で離してください
@@ -847,7 +860,7 @@ str		Package access	パッケージアクセス
 str		Package import «import»: from the importing package to the imported one, its members passed on	パッケージインポート «import»：インポートするパッケージからインポートされるパッケージへ、メンバーを先へ渡す
 str		Package access «access»: from the importing package to the imported one, its members kept to it	パッケージアクセス «access»：インポートするパッケージからインポートされるパッケージへ、メンバーはそのパッケージ内に留める
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	パッケージマージ «merge»：受け取るパッケージからマージされるパッケージへ、その内容を受け取る側にマージする
-str		Include «include»: from the including use case to the included one	包含 «include»：包含する側のユースケースから包含される側へ
+str		Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include	包含 «include»：包含する側のユースケースから包含される側へ。ユースケースを 1 つ選択して Enter を押すと、包含できるものが一覧で表示されます
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»

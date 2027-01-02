@@ -25,6 +25,7 @@ mod canvas;
 mod chat;
 mod choose_system;
 mod choose_system_paths;
+mod choose_target;
 mod components;
 mod context_removed;
 mod diagrams_list;

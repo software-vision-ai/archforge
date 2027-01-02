@@ -2727,6 +2727,22 @@ it keeps off the use cases, the lines and the names around it.
 
 <!-- picture: workspace-include-lines light | A use case diagram of a library: Reserve a book and Renew a loan each with a dashed arrow marked «include» to Check availability, which includes Find a copy; the actor Member is joined to the first two by plain lines -->
 
+You can do the same from the keyboard. Select the one use case that includes, take the tool with **Include**, and press
+Enter, on the canvas or on the tool's button. **Include a use case** opens, with the name of that use case after
+**From**. It lists the other use cases of this diagram, each with its owner:
+
+- The arrow keys, Page Up and Page Down choose one. Type part of a name or of an owner to shorten the list. A click
+  chooses too.
+- Enter or **Include** makes the include, as if you had dragged the line.
+- Escape, **Cancel** or a click beside the dialog makes nothing, and the keyboard is back where it was.
+
+Use cases that cannot be included stand last and dimmed, with the reason: *included already* or *would create a cycle*.
+When an agent takes the use case you chose off the diagram meanwhile, the dialog says so and waits for another choice.
+When the use case after **From** or the diagram itself goes, the dialog closes, nothing is included and the canvas says
+why.
+
+<!-- picture: workspace-include-target light | Include a use case over the diagram, From Reserve a book: the field Find a use case, under Choose the included goal the use cases Find a copy, Look up a shelf and Send receipt with their owners, then Check availability, included already, and Renew a loan, would create a cycle, and the keys above Cancel and Include -->
+
 An include begins at a use case and ends at another. Press on anything else, and the canvas says so at once. While you
 drag, it says what letting go would do, as it does for an association. Let go anywhere but on a use case, and nothing is
 made.

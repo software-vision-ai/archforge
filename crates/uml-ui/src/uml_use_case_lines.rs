@@ -62,7 +62,7 @@ impl Landing {
     }
 }
 
-fn is_goal(store: &Store, element: Obj) -> bool {
+pub(crate) fn is_goal(store: &Store, element: Obj) -> bool {
     store.class_of(element).ok() == Some(archforge_uml::USE_CASE)
 }
 

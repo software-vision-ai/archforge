@@ -59,7 +59,11 @@ each: the words, the ids, the command, who may own one, any package or classifie
 person can do instead where the name is taken. The System boundary tool, `uml_system`, makes what the menu of its chevron says, kept in
 `UmlState::system`; that menu and the classifier tool's are one, `uml_tool_menu`. Its first choice, Existing system, opens the dialog
 `uml_choose`, which lists elements of the model by their paths and picks one: whoever opens it implements `Choice`, its words, the
-elements it offers, when it is over and what a pick does, and hands it to `uml_choose::open`. What is reached in it is an element, whatever
+elements it offers, each with the reason where it cannot be taken, when it is over and what a pick does, and hands it to
+`uml_choose::open`. Without `Words::asks` a click on a row or Enter picks it at once. With it the dialog asks: a row is the name with the
+owner's path and the reason after it, a click only reaches it, and Enter or the button confirms; Cancel and Escape give the keyboard
+back to where it was. `uml_choose_target` opens it so for the use case to include (AR-978), from the `keys` of the use case diagram's
+kind and from its `tool_entered`, and a pick makes what a drag makes, through `uml_use_case_lines::draw`. What is reached in it is an element, whatever
 an agent adds or removes beside it, and no two rows with different paths read the same as far as a row has room: it tells `ux::cut_around`
 which parts tell a row from others and which names those have there. It reads the names anew when the model or the language changes, and
 builds what a row shows only for the rows in sight. The form's name,

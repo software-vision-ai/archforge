@@ -725,6 +725,19 @@ str		Drop the line on an actor	Die Linie auf einem Akteur loslassen
 str		Draw an include from a use case to the use case it includes	Ziehen Sie eine Include-Beziehung von einem Anwendungsfall zu dem Anwendungsfall, den er inkludiert
 str		Drop the line on the use case to include	Die Linie auf dem Anwendungsfall loslassen, der inkludiert werden soll
 str		Let go to include this use case	Loslassen, um diesen Anwendungsfall zu inkludieren
+str		Include a use case	Anwendungsfall inkludieren
+str		From {name}	Von {name}
+str		Find a use case	Anwendungsfall suchen
+str		Choose the included goal	Inkludierten Anwendungsfall wählen
+str		Choose a goal	Ziel wählen
+str	key	Enter	Eingabe
+str	key	Esc	Esc
+str	button	Include	Inkludieren
+str		No use case matches. Type another name or owner.	Kein Anwendungsfall passt. Geben Sie einen anderen Namen oder einen anderen Besitzer ein.
+str		This diagram shows no other use case. Cancel, and place the one to include on the diagram first.	Dieses Diagramm zeigt keinen anderen Anwendungsfall. Brechen Sie ab und platzieren Sie zuerst den, der inkludiert werden soll, auf dem Diagramm.
+str		The chosen use case is no longer on this diagram.	Der gewählte Anwendungsfall ist nicht mehr in diesem Diagramm.
+str		The including use case is no longer on this diagram, so nothing was included.	Der inkludierende Anwendungsfall ist nicht mehr in diesem Diagramm, daher wurde nichts inkludiert.
+str		The diagram was removed, so nothing was included.	Das Diagramm wurde entfernt, daher wurde nichts inkludiert.
 str		Let go to move this end here	Loslassen, um dieses Ende hierher zu verschieben
 str		Drop this end on another use case	Dieses Ende auf einem anderen Anwendungsfall loslassen
 str		Drop this end on another actor	Dieses Ende auf einem anderen Akteur loslassen
@@ -847,7 +860,7 @@ str		Package access	Paketzugriff
 str		Package import «import»: from the importing package to the imported one, its members passed on	Paketimport «import»: vom importierenden Paket zum importierten, seine Elemente weitergegeben
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Paketzugriff «access»: vom importierenden Paket zum importierten, seine Elemente bei ihm behalten
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Paketverschmelzung «merge»: vom empfangenden Paket zum verschmolzenen, dessen Inhalt in es verschmolzen
-str		Include «include»: from the including use case to the included one	Include-Beziehung «include»: vom inkludierenden Anwendungsfall zum inkludierten
+str		Include «include»: from the including use case to the included one. With one use case selected, Enter lists those to include	Include-Beziehung «include»: vom inkludierenden Anwendungsfall zum inkludierten. Ist ein Anwendungsfall ausgewählt, listet die Eingabetaste die auf, die er inkludieren kann
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»

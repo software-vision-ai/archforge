@@ -299,7 +299,7 @@ fn inside_go(store: &Store, goal: Obj, to: Obj) -> Option<String> {
     goes.then(|| trn("{n} use case inside this one will be deleted with it.", "{n} use cases inside this one will be deleted with it.", inside))
 }
 
-fn close(cx: &mut Ctx, ui: &egui::Ui, back: Option<egui::Id>) {
+pub(crate) fn close(cx: &mut Ctx, ui: &egui::Ui, back: Option<egui::Id>) {
     dialog::one_at_a_time(ui.ctx(), None);
     ui.memory_mut(|m| m.focused().into_iter().for_each(|held| m.surrender_focus(held)));
     if let Some(uml) = uml_mut(cx.notation_states) {

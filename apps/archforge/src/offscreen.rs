@@ -104,6 +104,7 @@ screens! {
     "workspace-include-lines" => WorkspaceIncludeLines,
     "workspace-include-dragged" => WorkspaceIncludeDragged,
     "workspace-include-cycle" => WorkspaceIncludeCycle,
+    "workspace-include-target" => WorkspaceIncludeTarget,
     "workspace-include-properties" => WorkspaceIncludeProperties,
     "workspace-include-goal" => WorkspaceIncludeGoal,
     "workspace-use-case-association" => WorkspaceUseCaseAssociation,
