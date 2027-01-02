@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
 use archforge_diagram::grid::{Outline, Shape, bounds_of};
-use archforge_diagram::{Depth, Grid, edge, node, point, style};
+use archforge_diagram::{Depth, DiagramView, Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;

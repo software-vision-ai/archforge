@@ -398,7 +398,8 @@ and the text colour for its name. A system boundary has no fill until you give i
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
-  diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
+  diagram in a grid, each object near the objects it links to. A figure that would hide a line
+  between two others stands a little aside where there is room. Picking a tool, here or in the
   **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to
   **Select** at once, before you click the diagram. When the diagram is too narrow for all of
   them, the tools end after the diagram's own in **More** (…), which shows the rest just above it.

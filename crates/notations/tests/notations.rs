@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use archforge_diagram::{Notation, OpenProblem, ProjectView};
+use archforge_diagram::{DiagramView, Notation, OpenProblem, ProjectView};
 use archforge_engine::testing::sweep_with;
 use archforge_engine::{CommandError, Options};
 use archforge_mof::rows::{self, Cell};

@@ -562,6 +562,26 @@ fn every_include_of_a_file_is_drawn_once_and_one_without_an_end_is_passed_over()
     assert_eq!(grid.len(), (2, 5));
 }
 
+#[test]
+fn arrange_shows_an_include_that_goes_past_a_goal() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let goals = ["Reserve", "Check", "Find"].map(|name| run(&mut s, "uml.use-case.add", json!({ "owner": sales, "name": name })));
+    let lines = [(0, 1), (1, 2), (0, 2)]
+        .map(|(from, to): (usize, usize)| run(&mut s, "uml.include.add", json!({ "including": goals[from], "included": goals[to] })));
+    let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
+    let nodes = goals.map(|goal| run(&mut s, "diagram.place", json!({ "diagram": d, "element": goal })));
+    run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    run(&mut s, "diagram.arrange", json!({ "diagram": d }));
+    let grid = archforge_diagram::Grid::build_drawn(s.doc(), &ProjectView::new(ALONE), at(&s, &d));
+    let [check, line] = [&nodes[1], &lines[2]].map(|id| at(&s, id));
+    let edges = s.doc().list(at(&s, &d), archforge_diagram::diagram::EDGE).unwrap();
+    let of = |e: &Obj| s.doc().get(*e, archforge_diagram::edge::ELEMENT).unwrap().as_ref();
+    let past = edges.iter().filter_map(Value::as_ref).find(|e| of(e) == Some(line)).unwrap();
+    let (figure, points) = (grid.outline(check).unwrap(), grid.line(past).unwrap());
+    assert!(!runs_through(figure, points), "{points:?} runs behind {figure:?}");
+}
+
 fn nearest(line: &[(f64, f64)], other: &[(f64, f64)]) -> f64 {
     let along = |line: &[(f64, f64)]| -> Vec<(f64, f64)> {
         let legs = line

@@ -46,6 +46,14 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = kind;
         Routing::RightAngled
     }
+    fn node_depth(&self, store: &Store, node: Obj) -> Depth {
+        let _ = (store, node);
+        Depth::Front
+    }
+    fn node_outline(&self, store: &Store, node: Obj, at: &Rect) -> Option<grid::Outline> {
+        let _ = (store, node, at);
+        None
+    }
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String>;
     fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String>;
     fn needs_element(&self, kind: &str) -> bool {

@@ -1099,6 +1099,7 @@ fn diagram_arrange<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let kind = kind_of(st, d);
     let layout = ctx.view.layout(&kind, crate::types::type_of(st, d, ctx.view.types(&kind)));
     let places = layout.arrange(&rects.iter().map(|r| (r.width, r.height)).collect::<Vec<_>>(), &lines);
+    let places = crate::arrange::aside::off_the_lines(st, ctx.view, d, &tops, places);
     let left = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
     let top = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
     let moves: Vec<(Obj, f64, f64)> = tops.iter().zip(&places).zip(&rects).map(|((n, (x, y)), r)| (*n, left + x - r.x, top + y - r.y)).collect();
