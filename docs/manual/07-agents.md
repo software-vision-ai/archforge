@@ -1413,8 +1413,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   goes with either use case too. A batch that would close a circle is refused as a whole. A circle, or a pair that is included
   twice, in a project from elsewhere stays until you move or remove an include of it. A UML use case diagram draws the include
   where it shows both use cases, as a dashed arrow: `diagram_connect` draws its line, from the use case that includes,
-  `diagram_connect_all` every missing one, and `diagram_disconnect` takes a line off the diagram and leaves the include. A
-  UML structure diagram refuses one, saying so.
+  `diagram_connect_all` every missing one, and `diagram_disconnect` takes a line off the diagram and leaves the include.
+  `diagram_place` draws no line, so connect after it. A UML structure diagram refuses an include, saying so.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

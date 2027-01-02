@@ -187,7 +187,14 @@ fn every_text_names_just_what_a_use_case_diagram_shows() {
         assert_eq!(listed(text, "and shows only ", &format!(", which {place} puts on it")), elements, "compact {compact}");
         let associations = format!("the {} between its actors and use cases", drawn.join(" and "));
         assert!(text.contains(&format!("puts on it, {associations}, which {connect} draws, and notes")), "compact {compact}: {associations}");
+        let missing = archforge_mcp::tool_name("diagram.connect-all");
+        let missing = if compact { "diagram.connect-all" } else { &missing };
+        for told in [format!("{place}, which shows an element without its lines"), format!("{missing}, which adds every line missing")] {
+            assert!(text.contains(&told), "compact {compact}: {told}");
+        }
     }
+    let placed = all.iter().find(|command| command["id"] == "diagram.place").unwrap().to_string();
+    assert!(placed.contains("without its lines: diagram.connect-all adds those"), "{placed}");
     let all_shown: std::collections::BTreeSet<&str> = elements.iter().copied().chain(lines.split(" and ")).chain(["notes"]).collect();
     for (chapter, text, before, after) in [
         ("01", include_str!("../../../docs/manual/01-introduction.md"), "can have UML use case diagrams too, which show ", "."),
