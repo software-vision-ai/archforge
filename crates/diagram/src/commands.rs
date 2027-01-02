@@ -963,7 +963,8 @@ fn diagram_label<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     check_kind("kind", kind, "kind")?;
     let slots = ctx.view.text_slots(class);
     let Some(slot) = slots.iter().copied().find(|s| *s == kind) else {
-        let said = format!("{} has no text slot {kind:?}; it has {}", a_class(ctx.doc, class), slots.join(", "));
+        let has = if slots.is_empty() { "none".to_string() } else { slots.join(", ") };
+        let said = format!("{} has no text slot {kind:?}; it has {has}", a_class(ctx.doc, class));
         return Err(not_one_of("kind", said, WordPlace::TextSlot, kind, slots));
     };
     let labels = ctx.doc.list(e, edge::LABEL).map_err(fail)?;
@@ -1099,6 +1100,7 @@ fn diagram_arrange<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let kind = kind_of(st, d);
     let layout = ctx.view.layout(&kind, crate::types::type_of(st, d, ctx.view.types(&kind)));
     let places = layout.arrange(&rects.iter().map(|r| (r.width, r.height)).collect::<Vec<_>>(), &lines);
+    let places = crate::arrange::aside::off_the_lines(st, ctx.view, d, &tops, places);
     let left = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
     let top = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
     let moves: Vec<(Obj, f64, f64)> = tops.iter().zip(&places).zip(&rects).map(|((n, (x, y)), r)| (*n, left + x - r.x, top + y - r.y)).collect();
@@ -1261,7 +1263,7 @@ fn diagram_get<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 }
 
 const REMOVE_PARAMS: &str = "diagram: string; the diagram's id\nreplacement_diagram: string = \"\"; for a default diagram, the id of another diagram of its element and kind, its element's default from now on; nothing for any other diagram\ncreate_replacement: object?; for a default diagram, instead of replacement_diagram, {\"name\": n}: a new empty diagram of its element and kind named n, its element's default from now on\nexpected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed with a replacement, and checked whenever given";
-const PLACE_PARAMS: &str = "diagram: string; the diagram's id\nelement: string; the id of the element shown\nx: number = 0, -1000000..1000000; the left edge\ny: number = 0, -1000000..1000000; the top edge\nwidth: number = 0, 0..10000; the width, 0 for the element's default, else 20 or more\nheight: number = 0, 0..10000; the height, 0 for the element's default, else 20 or more\nparent: string = \"\"; the node it nests in, or nothing\nkind: string = \"\"; a role such as compartment or port, or nothing";
+const PLACE_PARAMS: &str = "diagram: string; the diagram's id\nelement: string; the id of the element shown, without its lines: diagram.connect-all adds those to what the diagram shows\nx: number = 0, -1000000..1000000; the left edge\ny: number = 0, -1000000..1000000; the top edge\nwidth: number = 0, 0..10000; the width, 0 for the element's default, else 20 or more\nheight: number = 0, 0..10000; the height, 0 for the element's default, else 20 or more\nparent: string = \"\"; the node it nests in, or nothing\nkind: string = \"\"; a role such as compartment or port, or nothing";
 const NOTE_PARAMS: &str = "diagram: string; the diagram's id\ntext: string; the note's text\nx: number = 0, -1000000..1000000; the left edge\ny: number = 0, -1000000..1000000; the top edge\nwidth: number = 0, 0..10000; the width, 0 for the default, else 20 or more\nheight: number = 0, 0..10000; the height, 0 for the default, else 20 or more\nparent: string = \"\"; the node it nests in, or nothing";
 const MOVE_PARAMS: &str = "nodes: array; the ids of the nodes moved, with what they contain\ndx: number, -2000000..2000000; how far right\ndy: number, -2000000..2000000; how far down";
 const RESIZE_PARAMS: &str = "node: string; the node's id\nwidth: number, 20..10000; the new width\nheight: number, 20..10000; the new height";

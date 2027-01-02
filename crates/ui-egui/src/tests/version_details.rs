@@ -3159,6 +3159,7 @@ fn list(kind: ListKind, rows: Vec<(Named, Option<ChangeKind>)>) -> CardList {
         note: String::new(),
         change,
         worded_by: None,
+        incoming: false,
     };
     CardList { kind, rows: rows.into_iter().map(row).collect() }
 }
@@ -3224,7 +3225,7 @@ fn a_relationship_reads_as_what_it_joins_to() {
         let (id, key) = element_open(h, host);
         let row = |class, name: &str, to: Named, change| {
             let note = if name.is_empty() { String::new() } else { " [1..*]".to_owned() };
-            ListRow { id: Uuid([9; 16]), class, name: Named::Said(name.into()), to: Some((None, to)), note, change, worded_by: None }
+            ListRow { id: Uuid([9; 16]), class, name: Named::Said(name.into()), to: Some((None, to)), note, change, worded_by: None, incoming: false }
         };
         let side = |far: Named| {
             let rows = vec![

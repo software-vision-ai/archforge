@@ -27,8 +27,7 @@ const BRACES_MAX_WIDTH: f64 = 480.0;
 
 pub const NO_CONTEXTS: &str = "There is no class, interface, enumeration, data type, primitive type, association class or package yet.";
 const CONTEXTS: &str = "a class, an interface, an enumeration, a data type, a primitive type of the model's own, an association class or a package";
-const CONSTRAINABLE: &str =
-    "a package, a classifier, an attribute or association end, an operation, a parameter, a literal or a relationship of this model";
+const CONSTRAINABLE: &str = "a package, a classifier, an attribute or association end, an operation, a parameter, a literal, an association, a generalization, a dependency, an interface realization or a template binding of this model";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
@@ -541,7 +540,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "expression: string; the rule, kept exactly as typed and never evaluated; anything but empty\n",
                 "name: string = \"\"; its name, or nothing\n",
                 "language: string = \"\"; the language the expression is written in, as typed (OCL, English, any other), or nothing for plain text\n",
-                "constrained: array = []; the ids of the elements it constrains, in order, each of this model (a package, a classifier, an attribute or end, an operation, a parameter, a literal or a relationship), at most 256; [] for the context alone"
+                "constrained: array = []; the ids of the elements it constrains, in order, each of this model (a package, a classifier, an attribute or end, an operation, a parameter, a literal, an association, a generalization, a dependency, an interface realization or a template binding), at most 256; [] for the context alone"
             ),
             has_contexts,
             constraint_add

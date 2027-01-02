@@ -433,6 +433,11 @@ scrolls with the cards.
 - A relationship is listed on the cards of both elements it joins, by its role at the far end or
   its own name, else its kind, and what it joins to, such as `lines → OrderLine [1..*]` or
   `Generalization → Shape`. *Not available on this side* means nothing is set there.
+- An include reads from either use case: `Include → Check availability` on the card of the one that
+  includes, and `Included by → Reserve a book` on the card of the one that is included.
+- A relationship that goes by the two elements it joins, such as an include or a generalization, is
+  marked on both cards when it joins others than before, and the summary says *What it shows changed
+  from Reserve a book → Check availability to Reserve a book → Find a copy.*
 - A UML package import goes by its visibility: a public one is a *Package import* and a private
   one a *Package access*, on its own card, named by its packages such as *Sales → Shared*, and on
   the cards of both packages, such as `Package access → Shared`. A package merge is a *Package

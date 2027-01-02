@@ -697,6 +697,7 @@ str		A line's end moves onto a classifier, never onto a package	Das Ende einer L
 str		Drag onto another class to move this end	Auf eine andere Klasse ziehen, um dieses Ende zu verschieben
 str		Drag onto another object to move this end	Auf ein anderes Objekt ziehen, um dieses Ende zu verschieben
 str		Drag onto another actor or use case to move this end	Auf einen anderen Akteur oder Anwendungsfall ziehen, um dieses Ende zu verschieben
+str		Drag onto another use case to move this end	Auf einen anderen Anwendungsfall ziehen, um dieses Ende zu verschieben
 str		An association class does not join itself	Eine Assoziationsklasse verbindet sich nicht mit sich selbst
 str		A package cannot import itself	Ein Paket kann sich nicht selbst importieren
 str		A package cannot merge itself	Ein Paket kann nicht mit sich selbst verschmelzen
@@ -720,6 +721,9 @@ str		Let go to associate this actor and this use case	Loslassen, um diesen Akteu
 str		Draw the line from an actor to a use case, or from a use case to an actor	Ziehen Sie die Linie von einem Akteur zu einem Anwendungsfall oder von einem Anwendungsfall zu einem Akteur
 str		Drop the line on a use case	Die Linie auf einem Anwendungsfall loslassen
 str		Drop the line on an actor	Die Linie auf einem Akteur loslassen
+str		Draw an include from a use case to the use case it includes	Ziehen Sie eine Include-Beziehung von einem Anwendungsfall zu dem Anwendungsfall, den er inkludiert
+str		Drop the line on the use case to include	Die Linie auf dem Anwendungsfall loslassen, der inkludiert werden soll
+str		Let go to include this use case	Loslassen, um diesen Anwendungsfall zu inkludieren
 str		Let go to move this end here	Loslassen, um dieses Ende hierher zu verschieben
 str		Drop this end on another use case	Dieses Ende auf einem anderen Anwendungsfall loslassen
 str		Drop this end on another actor	Dieses Ende auf einem anderen Akteur loslassen
@@ -729,6 +733,9 @@ str		A use case cannot include itself	Ein Anwendungsfall kann sich nicht selbst 
 str		{including} includes {included} already	{including} inkludiert {included} bereits
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} inkludiert {including} bereits. Ein Anwendungsfall kann sich nicht selbst inkludieren, auch nicht über einen anderen Anwendungsfall.
 str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} inkludiert {including} bereits über {goals}. Ein Anwendungsfall kann sich nicht selbst inkludieren, auch nicht über einen anderen Anwendungsfall.
+str		This would create an include cycle	Dadurch entstünde ein Include-Zyklus
+str		No relationship was created.	Es wurde keine Beziehung angelegt.
+str		The relationship was not changed.	Die Beziehung wurde nicht geändert.
 plural		{n} more use case	{n} weiterer Anwendungsfall|{n} weitere Anwendungsfälle
 str		An interface specializes only an interface	Eine Schnittstelle spezialisiert nur eine Schnittstelle
 str		A class cannot specialize an interface	Eine Klasse kann keine Schnittstelle spezialisieren
@@ -746,6 +753,8 @@ str		That one specializes this one already, which would make a cycle	Jener spezi
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} ist final: Nichts darf es spezialisieren. Entfernen Sie zuerst „Keine Unterklassen“ in seinen Eigenschaften.
 str		Add association	Assoziation hinzufügen
 str		Draw association	Assoziation zeichnen
+str		Add include	Include-Beziehung hinzufügen
+str		Draw include	Include-Beziehung zeichnen
 str		Add dependency	Abhängigkeit hinzufügen
 str		Add generalization	Generalisierung hinzufügen
 str		Add interface realization	Schnittstellenrealisierung hinzufügen
@@ -837,9 +846,11 @@ str		Package access	Paketzugriff
 str		Package import «import»: from the importing package to the imported one, its members passed on	Paketimport «import»: vom importierenden Paket zum importierten, seine Elemente weitergegeben
 str		Package access «access»: from the importing package to the imported one, its members kept to it	Paketzugriff «access»: vom importierenden Paket zum importierten, seine Elemente bei ihm behalten
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	Paketverschmelzung «merge»: vom empfangenden Paket zum verschmolzenen, dessen Inhalt in es verschmolzen
+str		Include «include»: from the including use case to the included one	Include-Beziehung «include»: vom inkludierenden Anwendungsfall zum inkludierten
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
+str		«include»	«include»
 str		Add package import	Paketimport hinzufügen
 str		Add package access	Paketzugriff hinzufügen
 str		Add package merge	Paketverschmelzung hinzufügen
@@ -995,6 +1006,7 @@ str		Interface realization	Schnittstellenrealisierung
 str		Generalization · model	Generalisierung · Modell
 str		Include	Include-Beziehung
 str		Include · model	Include-Beziehung · Modell
+str		Included by	Inkludiert von
 str		Implementing class	Implementierende Klasse
 str		Interface realization · model	Schnittstellenrealisierung · Modell
 str		A set groups generalizations of one class.	Eine Menge fasst Generalisierungen einer Klasse zusammen.
@@ -1420,3 +1432,4 @@ str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	I
 str	access	model.relate.package-access	F
 str	access	model.relate.package-merge	M
+str	access	model.relate.include	I

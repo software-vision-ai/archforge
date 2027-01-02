@@ -1329,3 +1329,39 @@ fn a_line_that_avoids_figures_crosses_one_on_the_ground() {
     };
     assert_eq!([Depth::Front, Depth::Behind, Depth::Ground].map(crossed), [false, false, true]);
 }
+
+#[test]
+fn arrange_shows_every_line_that_goes_past_a_box_and_changes_nothing_where_lines_avoid_the_boxes() {
+    for (routing, avoid) in [("straight", false), ("right-angled", false), ("curved", false), ("right-angled", true)] {
+        let mut st = store();
+        let m = model(&mut st);
+        let past = st.create(GENERALIZATION).unwrap();
+        st.set(past, toy::GENERALIZATION_GENERAL, Value::Ref(m.b)).unwrap();
+        st.push(m.c, toy::CLASS_GENERALIZATION, Value::Ref(past)).unwrap();
+        let mut s = Session::new(registry(), st, 1, Options::default());
+        let package = id(s.doc(), m.package);
+        let d = run(&mut s, "diagram.add", json!({ "kind": "toy.class", "element": package, "name": "triangle" }));
+        let places = [(m.c, 400), (m.b, 0), (m.a, 200)];
+        let nodes = places.map(|(class, x)| {
+            let element = id(s.doc(), class);
+            run(&mut s, "diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": x }))
+        });
+        run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+        run(&mut s, "diagram.style", json!({ "ids": [d], "routing": routing, "avoid": avoid }));
+        run(&mut s, "diagram.arrange", json!({ "diagram": d }));
+        let st = s.doc();
+        let boxes = nodes.each_ref().map(|n| grid::bounds_of(st, obj(st, n)));
+        let grid = Grid::build(st, obj(st, &d));
+        assert_eq!(grid.lines().count(), 3, "{routing}");
+        for (line, points) in grid.lines() {
+            let ends = [edge::SOURCE, edge::TARGET].map(|end| st.get(line, end).unwrap().as_ref().unwrap());
+            for at in nodes.iter().map(|n| obj(st, n)).filter(|n| !ends.contains(n)).map(|n| grid::bounds_of(st, n)) {
+                let hides = points.windows(2).any(|leg| grid::Outline::whole(at).first_met(leg[0], leg[1]).is_some());
+                assert!(!hides, "{routing} {avoid}: {points:?} behind {at:?}");
+            }
+        }
+        assert_eq!(boxes.iter().map(|at| at.x).fold(f64::INFINITY, f64::min), 0.0, "{routing} {avoid}: {boxes:?}");
+        assert_eq!(boxes.iter().all(|at| at.x == boxes[0].x), avoid, "{routing} {avoid}: one column where the lines go around: {boxes:?}");
+        assert!(boxes[0].y < boxes[1].y && boxes[1].y < boxes[2].y, "{routing} {avoid}: {boxes:?}");
+    }
+}

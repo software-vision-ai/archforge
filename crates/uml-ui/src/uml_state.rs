@@ -125,6 +125,8 @@ pub struct UmlState {
     pub new_element: Option<crate::uml_new_element::NewElement>,
     pub choosing: Option<crate::uml_choose::Choosing>,
     pub move_use_case: Option<crate::uml_move_use_case::MoveUseCase>,
+    pub include_cycle: Option<crate::uml_include_cycle::IncludeCycle>,
+    pub inclusion: std::cell::RefCell<Option<crate::uml_use_case_lines::Asked>>,
     pub keyboard_back: Option<egui::Id>,
     pub goal_owners: Option<crate::uml_use_cases::Owners>,
     pub relation: crate::uml_relate::Relate,
@@ -279,6 +281,7 @@ impl NotationState for UmlState {
             self.new_element.is_some(),
             self.choosing.is_some(),
             self.move_use_case.is_some(),
+            self.include_cycle.is_some(),
         ]
         .into_iter()
         .filter(|open| *open)
@@ -286,7 +289,11 @@ impl NotationState for UmlState {
     }
 
     fn dialog_open(&self) -> bool {
-        self.convert.is_some() || self.new_element.is_some() || self.choosing.is_some() || self.move_use_case.is_some()
+        self.convert.is_some()
+            || self.new_element.is_some()
+            || self.choosing.is_some()
+            || self.move_use_case.is_some()
+            || self.include_cycle.is_some()
     }
 
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
@@ -308,6 +315,7 @@ impl NotationState for UmlState {
         self.nary_menu = None;
         self.link = None;
         self.move_use_case = None;
+        self.include_cycle = None;
         if let Some(form) = &mut self.new_element {
             form.set_aside();
         }

@@ -2458,16 +2458,18 @@ and the rows under **Associations** still take you from one element to the next.
 
 An *include* between two use cases says that the one always does what the other does. *Reserve a book* and
 *Renew a loan* both include *Check availability*. It stays one use case, described in one place, however many
-include it. An agent makes an include, see [Agents](07-agents.md). No diagram draws one yet, and the window offers
-no way to make one.
+include it. You draw it as a dashed arrow on a use case diagram, see
+[Draw an include between two use cases](#draw-an-include-between-two-use-cases), and an agent makes one too, see
+[Agents](07-agents.md).
 
 One use case includes another once, and the other may include others in turn. No use case includes itself, directly
 or through others. Where *Check availability* includes *Find a copy*, an include from *Find a copy* to *Check
 availability* is refused. The reason names the use cases on the way back, in their order.
 
-An include stays with its two use cases through new names and new owners, whatever packages they are in. An agent can
-move either end, or both in one step, to another use case. Deleting one of the two deletes the include with it; the
-question before counts it among the relationships that go along, and undo brings all back.
+An include stays with its two use cases through new names and new owners, whatever packages they are in. You move an
+end to another use case on the diagram, and an agent moves either end, or both in one step. Deleting one of the two
+deletes the include with it; the question before counts it among the relationships that go along, and undo brings all
+back.
 
 A project made elsewhere may have use cases that include each other in a circle, or one that includes another twice.
 Archforge opens it, keeps what it has and takes every other edit. It refuses only an include that would be one more of
@@ -2641,7 +2643,8 @@ A plain line between an actor and a use case says that the actor takes part in r
 [Actors that take part in use cases](#actors-that-take-part-in-use-cases). Both have to be on the diagram.
 
 1. Choose the **Relationship** tool, the line in the toolbar, or **Association** in the **Model** menu. The chevron
-   beside the tool lists the relationships that a use case diagram draws: **Association**.
+   beside the tool lists the relationships that a use case diagram draws, **Association** and **Include**. The tool
+   shows the one you took last and keeps it.
 2. Press on the actor, drag onto the use case, and let go. From the use case to the actor works as well.
 
 The line is there and selected. It ends at the actor's figure or name and at the curve of the ellipse, and has no arrow,
@@ -2678,6 +2681,47 @@ Otherwise the line works as one between two classes does: give it a colour and a
 **Properties**, and a note with **Link note**. Delete deletes the association from the
 model, and its lines from every diagram; undo brings them back. An actor or a use case that you drag in from
 **Models** brings the lines to those it is associated with on the diagram.
+
+### Draw an include between two use cases
+
+A dashed arrow with the word «include» goes from the use case that includes to the one it includes, see
+[Use cases that include others](#use-cases-that-include-others). Both have to be on the diagram.
+
+1. Open the chevron beside the **Relationship** tool and choose **Include**, or choose **Include** in the **Model**
+   menu. For the next one, the tool alone is enough, as it keeps the kind you took.
+2. Press on the use case that includes, *Reserve a book*, drag onto the one it includes, *Check availability*, and let
+   go.
+
+The line is there and selected. The include and its line are one undo step. The word is the same in every language. It
+stands beside the middle of the line, or beside a part that shows where use cases cover the middle. Where there is room,
+it keeps off the use cases, the lines and the names around it.
+
+<!-- picture: workspace-include-lines light | A use case diagram of a library: Reserve a book and Renew a loan each with a dashed arrow marked «include» to Check availability, which includes Find a copy; the actor Member is joined to the first two by plain lines -->
+
+An include begins at a use case and ends at another. Press on anything else, and the canvas says so at once. While you
+drag, it says what letting go would do, as it does for an association. Let go anywhere but on a use case, and nothing is
+made.
+
+<!-- picture: workspace-include-dragged dark | A dashed arrow dragged from the use case Renew a loan onto Check availability, which has a frame; above the canvas, Let go to include this use case, and Esc cancels -->
+
+One use case includes another once. Draw the arrow a second time, and the canvas says *Reserve a book includes Check
+availability already*. When the diagram shows its line, it is selected. When it does not, the line of the include that
+is there is drawn.
+
+An arrow back, from *Check availability* to *Reserve a book*, would make *Reserve a book* include itself. So would one
+from any use case that *Reserve a book* includes through others. A dialog then names the use cases on the way, in their
+order. No relationship was created, and **Close**, Enter or Escape takes you back to the diagram.
+
+<!-- picture: workspace-include-cycle light | The dialog This would create an include cycle over the diagram: Check availability → Reserve a book, the sentence that Reserve a book already includes Check availability, No relationship was created, and Close -->
+
+To move an end, select the line with the **Select** tool and drag the end's handle onto another use case. The include
+keeps its description and its look, and its line loses its bends. Where the move would close a circle, the same dialog
+says that the relationship was not changed. Where the one includes the other already, the canvas says so and the line
+stays.
+
+Otherwise the line works as the one of an association above does. A use case that you drag in from **Models** brings its
+includes of the use cases on the diagram, and theirs of it. Two lines between the same two figures, such as an
+include and an association that a project made elsewhere has, run side by side.
 
 ### System boundaries on a use case diagram
 
@@ -2731,9 +2775,9 @@ what stands in it stays where it is, except a figure that an agent nested in it 
 dragged from **Models**.
 
 A boundary only shows the system. It has no attributes and no operations, and no line starts or ends at it: the line
-between an actor and a use case runs over it, and the relationships of a class are not drawn here. Drawing a use case
-inside it changes neither the use case's **Owner** nor its **Subjects**: move the use case in **Properties**, and let
-an agent add the system to its subjects, see
+between an actor and a use case and the arrow of an include run over it, and the relationships of a class are not drawn
+here. Drawing a use case inside it changes neither the use case's **Owner** nor its **Subjects**: move the use case in
+**Properties**, and let an agent add the system to its subjects, see
 [Use cases in the model](#use-cases-in-the-model).
 
 Select a boundary to see the **Properties** of the class or the component. Double-click the boundary, or press F2,
@@ -3655,9 +3699,10 @@ reach association classes.
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
 It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
 together (a profile's diagram is one too), and the UML use case diagram, which shows
-actors, use cases, the associations between them, classes, components and notes. UML's other diagrams,
-such as sequence or state machine diagrams, are not drawn. Of what a UML model holds, Archforge supports the
-following.
+actors, use cases, the associations and includes between them, classes, components and notes. UML's other diagrams,
+such
+as sequence or state machine diagrams, are not drawn. Of what a UML model holds, Archforge supports
+the following.
 
 | Area | What Archforge supports |
 |---|---|
@@ -3669,7 +3714,7 @@ following.
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor is associated with the use cases it takes part in, by a line on a use case diagram or by an agent, and **Properties** list these associations and change their ends. |
 | Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams and as system boundaries on them; listed in **Models** and found by the search. No UML structure diagram shows one, and no relationship can be made with one. |
-| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. Classes and components stand on those diagrams as system boundaries. An agent makes one use case include another (`«include»`), never in a circle, which no diagram draws yet. Extension points and `«extend»` cannot be made yet. |
+| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. Classes and components stand on those diagrams as system boundaries. One includes another (`«include»`), never in a circle, by a dashed arrow on a use case diagram or by an agent. Extension points and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

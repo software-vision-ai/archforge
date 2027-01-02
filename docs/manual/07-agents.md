@@ -635,10 +635,13 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   component, a use case, an activity, an interaction or a state machine, wherever the model holds it.
   Activities, interactions and state machines come from projects another tool made, as Archforge does not make
   them yet. `diagram_add` refuses anything else, saying what the element is. The
-  diagram shows actors, use cases, the associations between them, classes, components and notes: `diagram_place`
-  puts an actor, a component or a class of any package and a use case of any owner on it and refuses any other
+  diagram shows actors, use cases, the associations and includes between them, classes, components and notes:
+  `diagram_place`
+  puts an actor, a component or a class of any package and a use case of any owner on it and refuses any
+  other
   element, an association class and a stereotype among them, `diagram_connect` draws an association between an actor
-  and a use case, and `diagram_note` adds a note. It is never its package's
+  and a use case, or an include, and `diagram_note` adds a
+  note. It is never its package's
   default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
@@ -1408,8 +1411,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `other` both in one edit, judged without the include that moves. The include keeps its id and its description, and
   always belongs to the use case that includes. `element_describe` describes it and `element_remove` removes it; it
   goes with either use case too. A batch that would close a circle is refused as a whole. A circle, or a pair that is included
-  twice, in a project from elsewhere stays until you move or remove an include of it. No diagram draws an include yet, so
-  `diagram_connect` refuses one.
+  twice, in a project from elsewhere stays until you move or remove an include of it. A UML use case diagram draws the include
+  where it shows both use cases, as a dashed arrow: `diagram_connect` draws its line, from the use case that includes,
+  `diagram_connect_all` every missing one, and `diagram_disconnect` takes a line off the diagram and leaves the include.
+  `diagram_place` draws no line, so connect after it. A UML structure diagram refuses an include, saying so.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

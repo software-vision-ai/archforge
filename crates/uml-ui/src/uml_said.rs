@@ -606,11 +606,20 @@ fn relationship_said(reason: &Reason) -> Option<String> {
     })
 }
 
-fn inclusion_said(rule: &InclusionRule) -> String {
-    let goal = |named: &Named| match named {
+fn goal_said(named: &Named) -> String {
+    match named {
         Named::Name(name) => name.clone(),
         Named::Unnamed { .. } => tr("Use case"),
-    };
+    }
+}
+
+pub(crate) fn included_pair(rule: &InclusionRule) -> [String; 2] {
+    let (InclusionRule::Again { including, included } | InclusionRule::Circle { including, included, .. }) = rule;
+    [goal_said(including), goal_said(included)]
+}
+
+pub(crate) fn inclusion_said(rule: &InclusionRule) -> String {
+    let goal = goal_said;
     match rule {
         InclusionRule::Again { including, included } => {
             fmt(&tr("{including} includes {included} already"), &[("including", &goal(including)), ("included", &goal(included))])

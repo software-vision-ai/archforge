@@ -54,7 +54,7 @@ impl Rect {
         ((cell(self.x), cell(self.y)), (cell(self.x + self.width), cell(self.y + self.height)))
     }
 
-    fn node_cells(&self) -> impl Iterator<Item = (i64, i64)> {
+    fn node_cells(&self) -> impl Iterator<Item = (i64, i64)> + use<> {
         let capped = Rect::new(self.x, self.y, self.width.clamp(0.0, MAX_SIZE), self.height.clamp(0.0, MAX_SIZE));
         let ((x0, y0), (x1, y1)) = capped.span();
         (x0..=x1).flat_map(move |cx| (y0..=y1).map(move |cy| (cx, cy)))
@@ -205,6 +205,10 @@ impl Outline {
         self.shape.contains(&self.body, px, py) || self.name.iter().any(|line| line.contains(px, py))
     }
 
+    pub fn meets(&self, area: &Rect) -> bool {
+        self.shape.meets(&self.body, area) || self.name.iter().any(|line| line.intersects(area))
+    }
+
     pub fn holds(&self, (px, py): P) -> bool {
         let under = Rect { height: self.extent().y + self.extent().height - self.body.y, ..self.body };
         self.contains(px, py) || (self.shape == Shape::Stick && under.contains(px, py))
@@ -222,7 +226,7 @@ impl Outline {
         self.along((x, 0.0), (0.0, 1.0))
     }
 
-    fn along(&self, from: P, by: P) -> Option<(f64, f64)> {
+    pub(crate) fn along(&self, from: P, by: P) -> Option<(f64, f64)> {
         self.parts().into_iter().filter_map(|part| part.met(from, by)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
@@ -334,7 +338,7 @@ pub struct Grid {
     edges: Vec<EdgeItem>,
     node_cells: BTreeMap<(i64, i64), Vec<usize>>,
     edge_cells: BTreeMap<(i64, i64), Vec<usize>>,
-    spreads: std::collections::HashMap<Obj, (f64, f64)>,
+    spreads: std::collections::HashMap<Obj, crate::route::Lane>,
     row_lines: bool,
 }
 
@@ -521,8 +525,8 @@ impl Grid {
                 } else {
                     Vec::new()
                 };
-                let at = spreads.get(&e).copied().unwrap_or((0.5, 0.5));
-                let points = crate::route::between(way, &from.outline, &to.outline, at, &via, &boxes);
+                let lane = spreads.get(&e).copied().unwrap_or_default();
+                let points = crate::route::between(way, &from.outline, &to.outline, lane, &via, &boxes);
                 if points.len() < 2 {
                     continue;
                 }
@@ -602,7 +606,24 @@ impl Grid {
         self.item(n).is_some_and(|item| item.outline.shape.meets(&item.room(), area))
     }
 
-    pub fn spread(&self, e: Obj) -> Option<(f64, f64)> {
+    pub fn any_figure_in(&self, area: &Rect, counts: impl Fn(Obj, &Rect) -> bool) -> bool {
+        let mut here = self.cells(area).filter_map(|c| self.node_cells.get(&c)).flatten().filter_map(|i| self.nodes.get(*i));
+        here.any(|item| item.outline.meets(area) && counts(item.obj, &item.rect))
+    }
+
+    pub fn any_line_in(&self, area: &Rect, counts: impl Fn(Obj) -> bool) -> bool {
+        let whole = Outline::whole(*area);
+        let met = |item: &EdgeItem| item.bounds.intersects(area) && item.points.windows(2).any(|leg| whole.first_met(leg[0], leg[1]).is_some());
+        let mut here = self.cells(area).filter_map(|c| self.edge_cells.get(&c)).flatten().filter_map(|i| self.edges.get(*i));
+        here.any(|item| met(item) && counts(item.obj))
+    }
+
+    fn cells(&self, area: &Rect) -> impl Iterator<Item = (i64, i64)> + use<> {
+        let capped = area.is_finite().then(|| area.node_cells());
+        capped.into_iter().flatten()
+    }
+
+    pub fn spread(&self, e: Obj) -> Option<crate::route::Lane> {
         self.spreads.get(&e).copied()
     }
 

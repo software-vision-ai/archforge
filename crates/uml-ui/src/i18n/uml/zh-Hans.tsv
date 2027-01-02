@@ -697,6 +697,7 @@ str		A line's end moves onto a classifier, never onto a package	线的端点可�
 str		Drag onto another class to move this end	拖到另一个类上以移动此端
 str		Drag onto another object to move this end	拖到另一个对象上以移动此端
 str		Drag onto another actor or use case to move this end	拖到另一个参与者或用例上以移动此端
+str		Drag onto another use case to move this end	拖到另一个用例上以移动此端
 str		An association class does not join itself	关联类不连接自身
 str		A package cannot import itself	包不能导入自身
 str		A package cannot merge itself	包不能合并自身
@@ -720,6 +721,9 @@ str		Let go to associate this actor and this use case	松开以关联此参与�
 str		Draw the line from an actor to a use case, or from a use case to an actor	请从参与者向用例画线，或从用例向参与者画线
 str		Drop the line on a use case	请将线放在用例上
 str		Drop the line on an actor	请将线放在参与者上
+str		Draw an include from a use case to the use case it includes	请从一个用例向它所包含的用例画包含关系
+str		Drop the line on the use case to include	请将线放在要包含的用例上
+str		Let go to include this use case	松开以包含此用例
 str		Let go to move this end here	松开以将此端移到这里
 str		Drop this end on another use case	请将此端放在另一个用例上
 str		Drop this end on another actor	请将此端放在另一个参与者上
@@ -729,6 +733,9 @@ str		A use case cannot include itself	用例不能包含自身
 str		{including} includes {included} already	{including} 已包含 {included}
 str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} 已包含 {including}。用例不能包含自身，通过其他用例间接包含也不行。
 str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} 已通过 {goals} 包含 {including}。用例不能包含自身，通过其他用例间接包含也不行。
+str		This would create an include cycle	这会形成包含循环
+str		No relationship was created.	未创建任何关系。
+str		The relationship was not changed.	未更改该关系。
 plural		{n} more use case	另外 {n} 个用例
 str		An interface specializes only an interface	接口只能特化接口
 str		A class cannot specialize an interface	类不能特化接口
@@ -746,6 +753,8 @@ str		That one specializes this one already, which would make a cycle	该项已�
 str		{name} is final: nothing may specialise it. Clear "No subclasses" in its Properties first.	{name} 是 final：任何类型都不能特化它。请先在其属性中取消勾选“无子类”。
 str		Add association	添加关联
 str		Draw association	绘制关联
+str		Add include	添加包含关系
+str		Draw include	绘制包含关系
 str		Add dependency	添加依赖
 str		Add generalization	添加泛化
 str		Add interface realization	添加接口实现
@@ -837,9 +846,11 @@ str		Package access	包访问
 str		Package import «import»: from the importing package to the imported one, its members passed on	包导入 «import»：从导入包指向被导入包，其成员向外传递
 str		Package access «access»: from the importing package to the imported one, its members kept to it	包访问 «access»：从导入包指向被导入包，其成员仅限该包使用
 str		Package merge «merge»: from the receiving package to the merged one, its contents merged into it	包合并 «merge»：从接收包指向被合并包，其内容合并到接收包中
+str		Include «include»: from the including use case to the included one	包含关系 «include»：从包含方用例指向被包含用例
 str		«import»	«import»
 str		«access»	«access»
 str		«merge»	«merge»
+str		«include»	«include»
 str		Add package import	添加包导入
 str		Add package access	添加包访问
 str		Add package merge	添加包合并
@@ -995,6 +1006,7 @@ str		Interface realization	接口实现
 str		Generalization · model	泛化 · 模型
 str		Include	包含关系
 str		Include · model	包含关系 · 模型
+str		Included by	被包含于
 str		Implementing class	实现类
 str		Interface realization · model	接口实现 · 模型
 str		A set groups generalizations of one class.	一个集合只归组同一个类的泛化。
@@ -1420,3 +1432,4 @@ str	access	model.relate.template-binding	B
 str	access	model.relate.package-import	H
 str	access	model.relate.package-access	J
 str	access	model.relate.package-merge	U
+str	access	model.relate.include	I

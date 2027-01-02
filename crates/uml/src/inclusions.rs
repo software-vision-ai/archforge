@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, InclusionRule, Params, Reason};
+pub use archforge_engine::InclusionRule;
+use archforge_engine::{CommandError, CommandSpec, Ctx, End, Params, Reason};
 use archforge_mof::{Delta, Obj, Op, PropId, Store, Value};
 use serde_json::{Value as Json, json};
 
@@ -144,7 +145,7 @@ impl Problem {
         refuse(key, self.why(store, including, included)).because(self.reason(store, including, included))
     }
 
-    fn rule(&self, store: &Store, including: Obj, included: Obj) -> Option<InclusionRule> {
+    pub fn rule(&self, store: &Store, including: Obj, included: Obj) -> Option<InclusionRule> {
         Some(match self {
             Problem::Itself => return None,
             Problem::Again(_) => {

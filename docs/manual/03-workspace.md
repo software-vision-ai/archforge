@@ -90,7 +90,9 @@ which class or component to show, and **New class** and **New component** ask fo
 UML structure diagram **Link note**, the kinds of the classifier tool, **Package**, **Object**,
 **Link**, and every kind of the Relationship tool; on a UML use case diagram **Actor**, **Use case**,
 **Existing system**, **New class**, **New component**, **Association**, see
-[Connect an actor and a use case](05-uml-class-model.md#connect-an-actor-and-a-use-case), and **Link note**.
+[Connect an actor and a use case](05-uml-class-model.md#connect-an-actor-and-a-use-case),
+**Include**, see [Draw an include between two use cases](05-uml-class-model.md#draw-an-include-between-two-use-cases),
+and **Link note**.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
@@ -109,8 +111,8 @@ counts them.
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
    (tables, their columns and keys, and their relationships), **UML structure diagram**
    (classes, packages and the relationships between them) and **UML use case diagram** (actors,
-   goals and system boundaries; for now it shows actors, use cases, the associations between them, classes,
-   components and notes). Choose a card, with a click or the arrow keys, and **Continue** (or press Enter, or
+   goals and system boundaries; for now it shows actors, use cases, the associations and includes
+   between them, classes, components and notes). Choose a card, with a click or the arrow keys, and **Continue** (or press Enter, or
    double-click the card). Where the window is
    too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
@@ -400,7 +402,8 @@ and the text colour for its name. A system boundary has no fill until you give i
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
-  diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
+  diagram in a grid, each object near the objects it links to. A figure that would hide a line
+  between two others stands a little aside where there is room. Picking a tool, here or in the
   **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to
   **Select** at once, before you click the diagram. When the diagram is too narrow for all of
   them, the tools end after the diagram's own in **More** (…), which shows the rest just above it.

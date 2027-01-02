@@ -2,8 +2,9 @@ use archforge_diagram::Notation;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::canvas::{Drawing, Tool, View};
 use archforge_shell_api::cx::{Ctx, CtxRef};
+use archforge_shell_api::editing::Action;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone, ToolUse};
+use archforge_shell_api::kinds::{CardDrawn, DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone, Press, ToolUse};
 use archforge_shell_api::notation_ui::NotationUi;
 use archforge_shell_api::widgets::Registry;
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
@@ -15,6 +16,7 @@ use crate::uml_new_element::{self, ACTOR, USE_CASE};
 use crate::uml_relate::{self, On, relation_row};
 use crate::uml_system::{self, system_row};
 use crate::uml_ui::{RELATIONSHIP_TOOL, UmlKind, UmlUi, home_name, new_package};
+use crate::uml_use_case_lines;
 use crate::ux::{self, Colour, Icon, Palette, icons};
 
 pub struct UmlUseCaseKind;
@@ -98,7 +100,7 @@ impl DiagramKind for UmlUseCaseKind {
                 system_row!("model.system-boundary.new-class", NewClass),
                 system_row!("model.system-boundary.new-component", NewComponent),
             ],
-            &[relation_row!(UseCases, "model.relate.association", Association)],
+            &[relation_row!(UseCases, "model.relate.association", Association), relation_row!(UseCases, "model.relate.include", Include)],
         ]
     }
 
@@ -229,30 +231,34 @@ impl DiagramKind for UmlUseCaseKind {
         }
     }
 
-    fn line_start_problem(&self, _: &CtxRef, store: &Store, _: &'static str, element: Obj) -> Option<String> {
-        uml_relate::association_start_problem(store, element)
+    fn pointer(&self, cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
+        uml_use_case_lines::pressed(cx, press)
+    }
+
+    fn line_start_problem(&self, cx: &CtxRef, store: &Store, _: &'static str, element: Option<Obj>) -> Option<String> {
+        uml_use_case_lines::start_problem(cx, store, element)
     }
 
     fn live_line(&self, cx: &CtxRef, paint: &Painter, p: &Palette, view: View, from_node: Uuid, pointer: egui::Pos2, target: Option<Rect>) {
-        uml_relate::live_association(cx, paint, p, view, from_node, pointer, target);
+        uml_use_case_lines::live_line(cx, paint, p, view, from_node, pointer, target);
     }
 
     fn hint_bar(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
-        if let Some([main, keys]) = uml_relate::drag_words(&cx.cx_ref()) {
+        if let Some([main, keys]) = uml_use_case_lines::drag_words(&cx.cx_ref()) {
             crate::uml_nary::draw_hint(cx, ui, p, r, below, &main, &keys);
         }
     }
 
     fn connect(&self, cx: &mut Ctx, _: &'static str, d: Obj, from_node: Uuid, to_node: Uuid) {
-        uml_relate::associate(cx, d, from_node, Some(to_node));
+        uml_use_case_lines::draw(cx, d, from_node, Some(to_node));
     }
 
     fn connect_to_new(&self, cx: &mut Ctx, _: &'static str, d: Obj, from_node: Uuid, _: f64, _: f64) {
-        uml_relate::associate(cx, d, from_node, None);
+        uml_use_case_lines::draw(cx, d, from_node, None);
     }
 
-    fn reconnects(&self, _: &Store, _: Obj) -> Option<String> {
-        Some(tr("Drag onto another actor or use case to move this end"))
+    fn reconnects(&self, store: &Store, line: Obj) -> Option<String> {
+        Some(uml_use_case_lines::moves_onto(store, line))
     }
 
     fn reconnect(&self, cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: archforge_engine::Revision) {

@@ -13,13 +13,14 @@ const SHARED: [&str; 2] = ["model.note", "model.link"];
 
 const ER_ROWS: [&str; 2] = ["model.entity", "model.relationship"];
 
-const USE_CASE_ROWS: [&str; 6] = [
+const USE_CASE_ROWS: [&str; 7] = [
     "model.actor",
     "model.use-case",
     "model.system-boundary.existing",
     "model.system-boundary.new-class",
     "model.system-boundary.new-component",
     "model.relate.association",
+    "model.relate.include",
 ];
 
 const BIG: egui::Vec2 = egui::vec2(1600.0, 1000.0);
@@ -98,7 +99,7 @@ fn every_row_arms_its_tool() {
             assert_eq!(armed_by(&mut h, &id, none, Relate::Dependency), (Tool::Place(TOOL), kind, Relate::Dependency), "{id}");
             assert_eq!(label(h.state(), &id), kind.word());
         }
-        for (kind, other) in Relate::ALL.into_iter().zip(Relate::ALL.into_iter().cycle().skip(1)) {
+        for (kind, other) in Relate::ON_STRUCTURE.into_iter().zip(Relate::ON_STRUCTURE.into_iter().cycle().skip(1)) {
             let id = format!("model.relate.{}", kind.key());
             assert_eq!(armed_by(&mut h, &id, none, other), (connect, none, kind), "{id}");
             assert_eq!(label(h.state(), &id), kind.word());
@@ -214,13 +215,18 @@ fn each_kind_answers_its_own_rows() {
     wanted.push(("model.object", "Object".to_string(), Tool::Place("object"), false, structure));
     wanted.push(("model.object-link", "Link".to_string(), Tool::Connect("object-link"), false, structure));
     wanted.extend(
-        uml[1..].concat().into_iter().zip(Relate::ALL).map(|(id, k)| (id, k.word().to_string(), Tool::Connect("relationship"), true, structure)),
+        uml[1..]
+            .concat()
+            .into_iter()
+            .zip(Relate::ON_STRUCTURE)
+            .map(|(id, k)| (id, k.word().to_string(), Tool::Connect("relationship"), true, structure)),
     );
     wanted.push(("model.actor", "Actor".to_string(), Tool::Place("actor"), false, use_case));
     wanted.push(("model.use-case", "Use case".to_string(), Tool::Place("use-case"), false, use_case));
     let systems = USE_CASE_ROWS[2..5].iter().zip(["Existing system", "New class", "New component"]);
     wanted.extend(systems.map(|(id, word)| (*id, word.to_string(), Tool::Place("system-boundary"), true, use_case)));
     wanted.push(("model.relate.association", "Association".to_string(), Tool::Connect("relationship"), true, use_case));
+    wanted.push(("model.relate.include", "Include".to_string(), Tool::Connect("relationship"), true, use_case));
     wanted.extend([("model.note", "Note".to_string(), Tool::Note, false, None), ("model.link", "Link note".to_string(), Tool::Link, false, None)]);
     assert_eq!(data, wanted);
 }

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use archforge_diagram::figure::{Text, Tone};
-use archforge_diagram::{Depth, Grid, Hit, Notation, ProjectView, Rect};
+use archforge_diagram::{Depth, DiagramView, Grid, Hit, Notation, ProjectView, Rect};
 use archforge_engine::{CommandError, EngineError, Options, ParticipationRule, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::{self as u, ALONE, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM, UmlNotation, registry};

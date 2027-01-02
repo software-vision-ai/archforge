@@ -542,7 +542,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
             [
                 vec!["model.actor", "model.use-case"],
                 vec!["model.system-boundary.existing", "model.system-boundary.new-class", "model.system-boundary.new-component"],
-                vec!["model.relate.association"],
+                vec!["model.relate.association", "model.relate.include"],
                 vec!["model.note", "model.link"]
             ],
             "{theme:?}"

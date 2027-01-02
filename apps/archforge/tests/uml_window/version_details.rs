@@ -497,10 +497,46 @@ fn a_double_click_on_a_changed_element_leaves_the_reason_of_a_refused_name() {
 }
 
 #[test]
+fn a_line_moved_beside_another_change_says_and_marks_what_it_joins_now() {
+    use serde_json::json;
+    in_both_appearances(|theme| {
+        let (mut h, host) = versions_panel(theme);
+        let library = edit(&mut h, "uml.package.add", json!({ "name": "Library" }));
+        let [reserve, renew, check, find] = ["Reserve a book", "Renew a loan", "Check availability", "Find a copy"]
+            .map(|name| edit(&mut h, "uml.use-case.add", json!({ "owner": library, "name": name })));
+        let [loan, entity, desk] = ["Loan", "Entity", "Desk"].map(|name| edit(&mut h, "uml.class.add", json!({ "package": library, "name": name })));
+        let include = edit(&mut h, "uml.include.add", json!({ "including": renew, "included": check }));
+        let is_a = edit(&mut h, "uml.generalization.add", json!({ "specific": loan, "general": entity }));
+        versions_answer(&mut h, &host, Ok(archforge_ui_egui::VersionsPage { versions: history(), more: false }));
+        h.run_steps(2);
+        let rows = rows_now(&h);
+        answer_read(&mut h, &host, Ok(rows));
+        super::compared(&mut h);
+        edit(&mut h, "uml.relationship.reconnect", json!({ "relationship": include, "end": "source", "class": reserve, "other": find }));
+        edit(&mut h, "uml.relationship.reconnect", json!({ "relationship": is_a, "end": "target", "class": desk }));
+        edit(&mut h, "uml.relationship.reconnect", json!({ "relationship": is_a, "end": "source", "class": entity }));
+        list_still(&mut h);
+        for (id, was, is) in
+            [(&include, "Renew a loan → Check availability", "Reserve a book → Find a copy"), (&is_a, "Loan → Entity", "Entity → Desk")]
+        {
+            let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == *id).cloned().expect(is);
+            archforge_ui_egui::testing::open_change(h.state_mut(), row);
+            h.run_steps(2);
+            frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, "workspace.change-view.after.name"));
+            let said = format!("What it shows changed from {was} to {is}. The owner changed. Each difference is marked on the cards below.");
+            assert!(h.query_all_by_label_contains(&said).count() > 0, "{theme:?} {is}: {:?}", painted(&h));
+            for name in [was, is] {
+                assert_eq!(h.query_all_by_label_contains(&format!("{name}, Changed")).count(), 1, "{theme:?}: {name} is marked");
+            }
+        }
+    });
+}
+
+#[test]
 fn a_comparison_calls_every_change_of_an_include_an_include() {
     use archforge_ui_egui::i18n::{fmt, tr};
     use serde_json::json;
-    for (language, word) in [("en", "Include"), ("de", "Include-Beziehung")] {
+    for (language, word, by) in [("en", "Include", "Included by"), ("de", "Include-Beziehung", "Inkludiert von")] {
         in_both_appearances(|theme| {
             let (mut h, host) = versions_panel(theme);
             h.state_mut().state.language = language.into();
@@ -538,15 +574,18 @@ fn a_comparison_calls_every_change_of_an_include_an_include() {
                 open(&mut h, id, side);
                 assert!(h.query_all_by_label_contains(&format!("{word}, {name}")).count() > 0, "{language} {theme:?}: {name}");
             }
+            include(&mut h, renew, check);
             edit(&mut h, "uml.use-case.rename", json!({ "use_case": check, "name": "Check the shelf" }));
             list_still(&mut h);
             let row = archforge_ui_egui::testing::changes(h.state()).iter().find(|r| r.id.to_string() == *check).cloned().expect("renamed");
             archforge_ui_egui::testing::open_change(h.state_mut(), row);
             h.run_steps(2);
             frames_until(&mut h, |h| !archforge_ui_egui::testing::reading_element(h.state()) && has_id(h, "workspace.change-view.after.name"));
-            let said =
-                format!("{}, {}", tr("Relationships"), fmt(&tr("{name} → {to}{note}"), &[("name", word), ("to", "Find a copy"), ("note", "")]));
-            assert!(h.query_all_by_label_contains(&said).count() > 0, "{language} {theme:?}: {said}");
+            for (word, to) in [(word, "Find a copy"), (by, "Renew a loan")] {
+                let said = format!("{}, {}", tr("Relationships"), fmt(&tr("{name} → {to}{note}"), &[("name", word), ("to", to), ("note", "")]));
+                assert!(h.query_all_by_label_contains(&said).count() > 0, "{language} {theme:?}: {said}");
+            }
+            assert!(!painted(&h).iter().any(|t| *t == fmt(&tr("{name} → {to}{note}"), &[("name", word), ("to", "Renew a loan"), ("note", "")])));
         });
     }
     archforge_ui_egui::i18n::set_language("en");

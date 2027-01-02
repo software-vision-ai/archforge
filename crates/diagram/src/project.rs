@@ -399,15 +399,6 @@ impl ProjectView {
         self.of_element(store, element).is_some_and(|n| n.drawn_as_card(store, element))
     }
 
-    pub fn node_depth(&self, store: &Store, node: Obj) -> Depth {
-        let of = self.node_element(store, node).zip(crate::diagram_of(store, node));
-        of.map(|((n, e), d)| n.depth(store, e, d)).unwrap_or_default()
-    }
-
-    pub fn node_outline(&self, store: &Store, node: Obj, at: &Rect) -> Option<Outline> {
-        self.node_element(store, node).and_then(|(n, e)| n.outline(store, e, at))
-    }
-
     pub fn node_is_label(&self, store: &Store, node: Obj) -> bool {
         self.node_element(store, node).is_some_and(|(n, e)| n.is_label(store, e))
     }
@@ -472,6 +463,15 @@ impl DiagramView for ProjectView {
 
     fn routing(&self, kind: &str) -> crate::Routing {
         self.of_kind(kind).map_or(crate::Routing::RightAngled, |n| n.routing(kind))
+    }
+
+    fn node_depth(&self, store: &Store, node: Obj) -> Depth {
+        let of = self.node_element(store, node).zip(crate::diagram_of(store, node));
+        of.map(|((n, e), d)| n.depth(store, e, d)).unwrap_or_default()
+    }
+
+    fn node_outline(&self, store: &Store, node: Obj, at: &Rect) -> Option<Outline> {
+        self.node_element(store, node).and_then(|(n, e)| n.outline(store, e, at))
     }
 
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String> {

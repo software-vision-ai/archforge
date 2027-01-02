@@ -9,9 +9,9 @@ use super::resolve::{ResolveError, package_path};
 use super::{Contribution, EffectiveResult, End, Inspected, Keys, LocalKey, Origins, Record, Relationship, Role, RouteKind, SourceRef};
 use crate::merge::contributions::Contributions;
 use crate::{
-    ASSOCIATION, CLASS, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INTERFACE_REALIZATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY,
-    RELATIONSHIP, association, behaviored_classifier, classifier, dependency, element_import, generalization, interface_realization, namespace,
-    package, package_import, package_merge, property, typed_element,
+    ASSOCIATION, CLASS, DEPENDENCY, ELEMENT_IMPORT, GENERALIZATION, INCLUDE, INTERFACE_REALIZATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PROPERTY,
+    RELATIONSHIP, association, behaviored_classifier, classifier, dependency, element_import, generalization, include, interface_realization,
+    namespace, package, package_import, package_merge, property, typed_element, use_case,
 };
 
 struct Made {
@@ -122,7 +122,7 @@ fn touching(read: &mut Reader<'_, '_, '_>, element: Obj) -> Result<Vec<Obj>, Res
     }
     let class = read.class_of(element)?;
     let held = [classifier::GENERALIZATION, behaviored_classifier::INTERFACE_REALIZATION, namespace::PACKAGE_IMPORT, namespace::ELEMENT_IMPORT];
-    for prop in held.into_iter().chain([package::PACKAGE_MERGE]) {
+    for prop in held.into_iter().chain([package::PACKAGE_MERGE, use_case::INCLUDE]) {
         if read.has(class, prop) {
             found.extend(read.list(element, prop)?);
         }
@@ -152,6 +152,7 @@ fn ends(read: &mut Reader<'_, '_, '_>, r: Obj, class: ClassId) -> Result<Option<
             c if c == PACKAGE_IMPORT => package_import::IMPORTED_PACKAGE,
             c if c == ELEMENT_IMPORT => element_import::IMPORTED_ELEMENT,
             c if c == PACKAGE_MERGE => package_merge::MERGED_PACKAGE,
+            c if c == INCLUDE => include::ADDITION,
             _ => return Ok(None),
         };
         let holder = read.container(r)?.map(|(holder, _)| holder);

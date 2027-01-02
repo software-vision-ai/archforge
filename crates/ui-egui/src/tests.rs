@@ -9728,7 +9728,7 @@ impl crate::kinds::DiagramKind for OtherKind {
         other_asked("takes_part");
         false
     }
-    fn line_start_problem(&self, _: &crate::cx::CtxRef, _: &archforge_mof::Store, _: &'static str, _: archforge_mof::Obj) -> Option<String> {
+    fn line_start_problem(&self, _: &crate::cx::CtxRef, _: &archforge_mof::Store, _: &'static str, _: Option<archforge_mof::Obj>) -> Option<String> {
         other_asked("line_start_problem");
         Some("The other starts no line here".into())
     }
