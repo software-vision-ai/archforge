@@ -718,6 +718,21 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
 }
 
 #[test]
+fn placed_figures_are_found_by_their_body_and_by_a_name_that_lies_outside_it() {
+    let (_, m) = session();
+    let beside_a_cell = grid::CELL - 6.0;
+    let body = Rect::new(40.0, beside_a_cell - 74.0, 44.0, 74.0);
+    let name = Rect::new(2.0, beside_a_cell + 10.0, 120.0, 18.0);
+    let placed = grid::Figures::placed([(m.a, Depth::Front, body, grid::Outline::stick(body, vec![name]))]);
+    let found = |area: Rect| placed.any_in(&area, |n, at| n == m.a && *at == body);
+    assert!(found(Rect::new(50.0, 200.0, 5.0, 5.0)), "on its body");
+    assert!(found(Rect::new(100.0, name.y + 4.0, 5.0, 5.0)), "on its name alone");
+    assert!(!found(Rect::new(100.0, 200.0, 5.0, 5.0)), "beside its body");
+    assert!(!found(Rect::new(50.0, beside_a_cell + 2.0, 5.0, 5.0)), "between its body and its name");
+    assert!(!placed.any_in(&body, |_, _| false), "one that does not count");
+}
+
+#[test]
 fn a_hidden_line_takes_no_place_at_its_boxes() {
     let (mut s, m) = session();
     let sm = sample(&mut s, &m);

@@ -272,6 +272,29 @@ fn an_includes_word_is_not_pushed_by_a_line_that_is_being_dragged_away() {
     assert!(free != crossed && seen[1] == free, "{crossed:?} while they crossed, {seen:?} while it is dragged, {free:?} after");
 }
 
+#[test]
+fn an_includes_word_keeps_off_a_figure_while_it_is_dragged_and_returns_where_one_has_left() {
+    let mut l = reserving(ThemeKind::Light, SIZE);
+    let (_, edge) = included(&mut l, "Reserve a book", "Find a copy");
+    let Lending { mut h, nodes, .. } = l;
+    agent(&mut h, "diagram.unplace", json!({ "nodes": [nodes["Look up a shelf"], nodes["Check availability"]] }));
+    select(&mut h, &[]);
+    let free = word_at(&h, &edge);
+    for name in ["Renew a loan", "Member"] {
+        let canvas = rect_of(&h, "workspace.canvas");
+        let named = |h: &Window| text_boxes(h).into_iter().find(|(t, at)| t == name && canvas.contains_rect(*at)).unwrap().1;
+        let (from, away) = (named(&h).center(), named(&h).center() + vec2(-30.0, 60.0));
+        let mut seen = Vec::new();
+        super::actor_figures::held(&mut h, from, &[free.center(), away, free.center()], |h| seen.push((word_at(h, &edge), named(h))));
+        for (word, name) in [seen[0], seen[2], (word_at(&h, &edge), named(&h))] {
+            assert!(name.intersects(free) && !word.intersects(name), "{name:?} lies where the word stood, {free:?}, and the word at {word:?}");
+        }
+        assert_eq!(seen[1].0, free, "{name}: dragged past, it pushes the word no more");
+        super::actor_figures::held(&mut h, free.center(), &[free.center() + vec2(0.0, 40.0), away], |h| seen.push((word_at(h, &edge), named(h))));
+        assert_eq!((seen[4].0, word_at(&h, &edge)), (free, free), "{name}: dragged away, its old place is free");
+    }
+}
+
 fn crowd(goals: usize) -> (Window, Vec<String>, usize) {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
     let package = &made["Shop"];
