@@ -69,7 +69,7 @@ impl Named {
         self.h.run_steps(2);
     }
 
-    fn from_the_pan(&mut self) -> Rect {
+    fn field_apart_from_the_pan(&mut self) -> Rect {
         let canvas = rect_of(&self.h, "workspace.canvas");
         let figure = node_bounds(&self.h, &self.node);
         let zoom = self.h.state().canvas.zoom;
@@ -105,7 +105,7 @@ fn f2_brings_the_name_of_any_figure_into_view_by_the_shortest_way() {
     let mut wrong = Vec::new();
     for (theme, what) in [ThemeKind::Light, ThemeKind::Dark].into_iter().flat_map(|theme| FIGURES.map(|what| (theme, what))) {
         let mut n = named(theme, what);
-        let field = n.from_the_pan();
+        let field = n.field_apart_from_the_pan();
         let canvas = rect_of(&n.h, "workspace.canvas");
         let beyond = canvas.expand2(field.size() * 0.3);
         let far = canvas.expand(4000.0);
@@ -138,7 +138,7 @@ fn a_double_click_on_what_is_seen_of_a_figure_brings_its_name_into_view() {
     {
         let mut n = named(theme, what);
         n.h.state_mut().canvas.zoom = if what == "boundary" { 1.0 } else { 2.0 };
-        let field = n.from_the_pan();
+        let field = n.field_apart_from_the_pan();
         let (canvas, zoom) = (rect_of(&n.h, "workspace.canvas"), n.h.state().canvas.zoom);
         let over = |h: &Window, what| lies_on_the_canvas(h).into_iter().find(|(over, _)| *over == what).unwrap().1;
         let (minimap, toolbar) = (over(&n.h, "the minimap"), over(&n.h, "the toolbar"));
@@ -342,7 +342,7 @@ fn a_name_refused_at_the_edge_shows_why() {
     let mut wrong = Vec::new();
     for (theme, what) in [ThemeKind::Light, ThemeKind::Dark].into_iter().flat_map(|theme| NAMED.iter().map(move |what| (theme, *what))) {
         let mut n = named(theme, what);
-        let field = n.from_the_pan();
+        let field = n.field_apart_from_the_pan();
         let canvas = rect_of(&n.h, "workspace.canvas");
         for at in [canvas.left_bottom() + vec2(60.0, 900.0), canvas.right_center() + vec2(900.0, 0.0), canvas.center_top() - vec2(0.0, 900.0)] {
             n.pan_to(at - canvas.min - field.center().to_vec2());
