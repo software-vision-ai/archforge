@@ -2687,8 +2687,8 @@ an agent add the system to its subjects, see
 [Use cases in the model](#use-cases-in-the-model).
 
 Select a boundary to see the **Properties** of the class or the component. Double-click the boundary, or press F2,
-to rename the system in place; the new name shows on every diagram, in **Models** and among the subjects of use
-cases. A name too long for the rectangle ends in …; make the boundary wider, or rest the pointer on the name, to read
+to rename the system in place, also where its name is out of view: the diagram then moves until the name shows. The
+new name shows on every diagram, in **Models** and among the subjects of use cases. A name too long for the rectangle ends in …; make the boundary wider, or rest the pointer on the name, to read
 it whole.
 
 Where a boundary stands, its size and its colours in **Appearance** belong to that one diagram. It keeps its size

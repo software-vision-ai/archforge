@@ -38,6 +38,7 @@ mod model_menu;
 mod models;
 mod move_use_case;
 mod move_use_case_beside_an_agent;
+mod names_in_sight;
 mod new_actor;
 mod new_actor_beside_an_agent;
 mod new_diagram;

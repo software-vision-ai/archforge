@@ -4969,9 +4969,10 @@ fn the_supplier_chooser_keeps_inside_a_short_canvas_and_every_choice_in_reach() 
     use egui_kittest::kittest::Queryable;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, made) = package_ends(theme);
-        let chrome = 1000.0 - rect_of(&h, "workspace.canvas").height();
+        let (chrome, pan) = (1000.0 - rect_of(&h, "workspace.canvas").height(), h.state().canvas.pan);
         let open_at = |h: &mut Harness<'static, Shell>, short: f32| {
             h.set_size(egui::vec2(1600.0, 1000.0));
+            h.state_mut().canvas.pan = pan;
             h.run();
             let archive = rect_of(h, &format!("workspace.canvas.node.{}", made["Archive"].1)).center();
             let drop = rect_of(h, "workspace.canvas").min + egui::vec2(330.0, 300.0);

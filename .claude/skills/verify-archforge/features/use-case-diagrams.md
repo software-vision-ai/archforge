@@ -333,7 +333,11 @@ that own use cases and offer them.
   where lines go around figures, and is clicked there; none starts or ends at it, it has no handle that draws one, and
   a line dragged over its empty inside finds what it does over the empty canvas. Its name is on one line and ends in
   "…" inside the rectangle, whole on hover and for a screen reader. A double click and F2 rename the class or
-  component, with the reason of a refusal on a card of its own. Its place, size and look are this diagram's alone: what
+  component, with the reason of a refusal on a card of its own. As for every figure, the diagram moves by the shortest
+  way until the name's field is in sight and clear of the minimap and the toolbar, and not at all where it is; of a field
+  wider than the canvas its start and the caret are. It does so again as the name is typed, as the window gets smaller
+  and as an agent moves the figure, but leaves a view that is scrolled or zoomed. The field never shows outside the
+  canvas. Its place, size and look are this diagram's alone: what
   the class gains never changes its size, the card of the same class on a structure diagram stays as it is, and the
   other way round. No owner and no subject changes, and no relationship of the class is drawn or offered. Delete takes
   it off the diagram alone; Shift+Delete and "Delete from the model…" ask first. Each of these is one undo step. An
@@ -901,6 +905,13 @@ package.
     and size with the new name, and the card on `Classes` grows.
   - Double click the boundary and F2: the name opens where it stands. An empty name and `member services` are refused
     under the field. A new one shows in Models, in Properties, on every diagram and under a use case's Subjects.
+  - Scroll until only the empty inside of a boundary is in sight, its name above the canvas, left of it, and under the
+    minimap, and double click there; then the same with F2, also with the boundary off the canvas:
+    `workspace.canvas.rename` is in sight and clear, and the diagram moved no further than that took. With the name in
+    sight it does not move. Make the boundary wider and higher than the canvas and do it from its middle: the start of
+    the name and the caret show. Type past the edge, press Home and End: the caret stays in sight. Scroll away with the
+    name open: nothing of it is drawn over Models or Properties; type a letter: it is back. The same once with an actor,
+    a use case, a class's card and an ER table.
   - In Appearance set fill, border, width and text: this boundary alone changes, and an actor in it is read on a light
     and on a dark fill.
   - Delete takes it off `Lending` alone with everything in it left. Shift+Delete says how many diagrams show it; undo

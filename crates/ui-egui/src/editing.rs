@@ -1434,34 +1434,6 @@ fn header_field(rect: Rect, z: f32) -> (Rect, ux::Type) {
     (Rect::from_min_size(rect.min + vec2(14.0, 28.0) * z, vec2((rect.width() - 28.0 * z).max(0.0), 30.0 * z)), types::SECTION.scaled(z))
 }
 
-fn rename_selected(shell: &mut Shell, ui: &egui::Ui, kind: Option<&'static dyn crate::kinds::DiagramKind>, node: Uuid, element: Uuid) {
-    let z = shell.canvas.zoom;
-    let field = on_canvas(shell, node).and_then(|rect| {
-        let store = shell.session.as_ref()?.doc();
-        let name = archforge_core::name_of(store, store.by_uuid(element)?);
-        kind?.name_field(ui.painter(), store, store.by_uuid(node)?, rect, &name, z)
-    });
-    bring_into_view(shell, node, field.map(|(field, _)| field), Rect::from_min_size(Pos2::ZERO, shell.canvas.size));
-    open_rename(shell, node, element);
-}
-
-fn on_canvas(shell: &Shell, node: Uuid) -> Option<Rect> {
-    let s = shell.session.as_ref()?;
-    let view = View { origin: Pos2::ZERO, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
-    Some(view.rect(&drawn_bounds(s.doc(), s.view(), s.doc().by_uuid(node)?)))
-}
-
-fn bring_into_view(shell: &mut Shell, node: Uuid, field: Option<Rect>, room: Rect) {
-    let Some(rect) = on_canvas(shell, node) else { return };
-    let field = field.unwrap_or_else(|| header_field(rect, shell.canvas.zoom).0);
-    let card = rect.union(field);
-    let shown = if fits(card, room) { card } else { field };
-    let by = room.center() - shown.center();
-    if !room.contains_rect(shown) && by.is_finite() {
-        shell.canvas.pan += by;
-    }
-}
-
 const NOTE: &str = "workspace.canvas.note";
 
 const FIELDS: [&str; 4] = ["workspace.canvas.rename", NOTE, "workspace.canvas.member.name", "workspace.canvas.member.type"];
@@ -1515,9 +1487,70 @@ pub(crate) fn field_in_sight(shell: &Shell) -> bool {
     fields.any(|field| clear_of(field.intersect(canvas), &over).iter().any(Rect::is_positive))
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct NameState {
+    node: Uuid,
+    canvas: Rect,
+    figure: Option<archforge_diagram::Rect>,
+    text: String,
+    caret: Option<egui::text::CCursorRange>,
+    refused: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Typed {
+    with_reason: Rect,
+    words: Rect,
+    field: Rect,
+    caret: Option<Rect>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct NameInPlace {
+    state: NameState,
+    asks: bool,
+    at: Typed,
+}
+
+fn typed_at(shell: &Shell, canvas: Rect) -> Option<Typed> {
+    if let Some(name) = &shell.name_in_place {
+        return Some(name.at);
+    }
+    let whole = |row: Rect, field: Rect| if row.union(field).width() <= canvas.width() { row.union(field) } else { row };
+    let words = FIELDS.iter().filter_map(|id| drawn(shell, id)).reduce(whole)?;
+    let typed_in = shell.egui.memory(|m| FIELDS.iter().any(|id| m.has_focus(widgets::egui_id(id))));
+    let caret = shell.egui.output(|o| o.ime.as_ref().map(|ime| ime.cursor_rect)).filter(|_| typed_in);
+    Some(Typed { with_reason: words, words, field: words, caret })
+}
+
+fn shortest_way(rooms: &[Rect], part: Rect) -> Option<Vec2> {
+    let ways = rooms.iter().filter(|room| fits(part, **room)).map(|room| part.min.min(room.max - part.size()).max(room.min) - part.min);
+    ways.min_by(|a, b| a.length().total_cmp(&b.length()))
+}
+
+fn way_into_sight(typed: Typed, rooms: &[Rect]) -> Option<Vec2> {
+    let Typed { with_reason, words, field, caret } = typed;
+    let whole = [with_reason, words].map(|part| (part, part.union(field)));
+    let to_caret = caret.map(|caret| whole.map(|(part, framed)| (part.with_max_x(caret.right()), framed.with_max_x(caret.right()))));
+    for (part, framed) in whole.into_iter().chain(to_caret.into_iter().flatten()) {
+        if let Some(way) = shortest_way(rooms, part) {
+            return if way == Vec2::ZERO { Some(way) } else { shortest_way(rooms, framed).or(Some(way)) };
+        }
+    }
+    if caret.and_then(|caret| shortest_way(rooms, caret)) == Some(Vec2::ZERO) {
+        return Some(Vec2::ZERO);
+    }
+    let room = rooms.iter().copied().max_by(|a, b| a.area().total_cmp(&b.area()))?;
+    let size = words.size().min(room.size());
+    let start = caret.map_or(words.min, |caret| words.min.max(caret.max - size));
+    shortest_way(&[room], Rect::from_min_size(start, size))
+}
+
 pub(crate) fn show_field(shell: &mut Shell) {
+    let open = shell.canvas.rename.as_ref().map(|rename| rename.node);
+    shell.name_in_place.take_if(|name| Some(name.state.node) != open);
     if shell.egui.input(|i| i.pointer.any_down()) {
-        shell.edit_to_show |= shell.field_to_show.take().is_some();
+        shell.edit_to_show |= std::mem::take(&mut shell.field_to_show);
         return;
     }
     if std::mem::take(&mut shell.edit_to_show) && shell.canvas.notice_is_refused_step() {
@@ -1525,26 +1558,17 @@ pub(crate) fn show_field(shell: &mut Shell) {
         shell.egui.request_repaint();
         return;
     }
-    let Some(node) = shell.field_to_show.take() else { return };
-    let Some(canvas) = drawn(shell, "workspace.canvas") else { return };
-    let whole = |row: Rect, field: Rect| if row.union(field).width() <= canvas.width() { row.union(field) } else { row };
-    let Some(field) = FIELDS.iter().filter_map(|id| drawn(shell, id)).reduce(whole) else { return };
-    let over = if shell.canvas.notice_is_refused_step() { over_the_canvas(shell, canvas) } else { Vec::new() };
-    let typed_in = shell.egui.memory(|m| FIELDS.iter().any(|id| m.has_focus(widgets::egui_id(id))));
-    let caret = shell.egui.output(|o| o.ime.as_ref().map(|ime| ime.cursor_rect)).filter(|_| typed_in);
-    let (seen, most) = (field.intersect(canvas).size() + Vec2::splat(0.5), field.size().min(canvas.size()));
-    let in_sight = seen.x >= most.x && seen.y >= most.y && caret.is_none_or(|caret| canvas.contains(caret.center()));
-    if in_sight && !over.iter().any(|over| over.intersects(field)) {
+    let asks = shell.name_in_place.as_mut().is_some_and(|name| std::mem::take(&mut name.asks));
+    if !std::mem::take(&mut shell.field_to_show) && !asks {
         return;
     }
-    let better = |a: &Rect, b: &Rect| fits(field, *a).cmp(&fits(field, *b)).then(a.area().total_cmp(&b.area()));
-    let room = clear_of(canvas, &over).into_iter().max_by(better).unwrap_or(canvas);
-    let size = field.size().min(room.size());
-    let start = caret.map_or(field.min, |caret| field.min.max(caret.max - size));
-    let (away, from) = (-canvas.min.to_vec2(), shell.canvas.pan);
-    bring_into_view(shell, node, Some(Rect::from_min_size(start, size).translate(away)), room.translate(away));
-    if (shell.canvas.pan - from).length() > 0.5 {
-        shell.field_to_show = Some(node);
+    let Some(canvas) = drawn(shell, "workspace.canvas") else { return };
+    let Some(typed) = typed_at(shell, canvas) else { return };
+    let over = if asks || shell.canvas.notice_is_refused_step() { over_the_canvas(shell, canvas) } else { Vec::new() };
+    let way = way_into_sight(typed, &clear_of(canvas, &over)).unwrap_or_default();
+    if way.is_finite() && way.length() > 0.5 {
+        shell.canvas.pan += way;
+        shell.field_to_show = true;
         shell.egui.request_repaint();
     }
 }
@@ -1574,10 +1598,12 @@ fn others_beside_the_name(shell: &Shell, node: Uuid, at: Rect) -> bool {
 }
 
 fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, canvas: Rect, rect: Rect, z: f32) {
+    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(canvas));
+    ui.shrink_clip_rect(canvas);
     let paint = ui.painter().clone();
     let placed = shell.canvas.rename.as_ref().and_then(|rn| {
-        let drew = shell.canvas.kind_cards.iter().find(|(node, _)| *node == rn.node)?.1;
-        let kind = shell.kinds.iter().find(|k| k.kind() == drew)?;
+        let drew = shell.canvas.kind_cards.iter().find(|(node, _)| *node == rn.node).map(|(_, kind)| *kind);
+        let kind = drew.and_then(|drew| shell.kinds.iter().copied().find(|k| k.kind() == drew)).or_else(|| crate::kinds::active_kind(shell))?;
         let store = shell.session.as_ref()?.doc();
         kind.name_field(&paint, store, store.by_uuid(rn.node)?, rect, &rn.text, z)
     });
@@ -1606,27 +1632,41 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, canvas: Rect,
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
     let _ = (*out.response).clone().accessible_name(tr("Name"));
+    let mut caret = out.cursor_range;
     if fresh {
         out.response.request_focus();
+        caret = Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(rn.text.chars().count())));
         if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(rn.text.chars().count()))));
+            state.cursor.set_char_range(caret);
             state.store(ui.ctx(), id);
         }
     }
-    if let Some(refused) = rn.refused.clone() {
-        let said = ux::galley_rows(&paint, &refused, types::CAPTION, p.amber, Some(field.width().max(REFUSAL_WIDTH)), REFUSAL_ROWS);
+    let (text, refused) = (rn.text.clone(), rn.refused.clone());
+    let figure = shell.session.as_ref().and_then(|s| Some(drawn_bounds(s.doc(), s.view(), s.doc().by_uuid(node)?)));
+    let state = NameState { node, canvas, figure, text, caret, refused: refused.is_some() };
+    let asks = fresh || shell.name_in_place.as_ref().is_none_or(|name| name.asks || name.state != state);
+    let words = out.response.rect.intersect(field);
+    let mut with_reason = words;
+    if let Some(refused) = &refused {
+        let said = ux::galley_rows(&paint, refused, types::CAPTION, p.amber, Some(field.width().max(REFUSAL_WIDTH)), REFUSAL_ROWS);
         let at = if own_ground {
             let card = refusal_card(shell, canvas, field, said.size() + 2.0 * REFUSAL_PAD);
             paint.rect_filled(card, 6.0, p.amber_tint);
             paint.rect_stroke(card, 6.0, Stroke::new(1.0, p.amber), StrokeKind::Inside);
             card.min + REFUSAL_PAD
         } else {
-            pos2(field.left(), field.bottom() + REFUSAL_GAP * z)
+            let under = pos2(field.left(), field.bottom() + REFUSAL_GAP * z);
+            if asks {
+                with_reason = words.union(Rect::from_min_size(under, said.size()));
+            }
+            under
         };
         paint.galley(at, said, p.amber.into());
     }
+    let caret_x = caret.map_or(inner.left(), |caret| out.galley_pos.x + out.galley.pos_from_cursor(caret.primary).center().x);
+    let caret = Rect::from_x_y_ranges(egui::Rangef::point(caret_x.clamp(inner.left(), inner.right())), words.y_range());
+    let at = Typed { with_reason, words, field, caret: Some(caret) };
+    shell.name_in_place = Some(NameInPlace { state, asks, at });
     let has_focus = out.response.has_focus();
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
     let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| f == id);
@@ -1879,7 +1919,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
         if let [(node, _)] = selected.as_slice()
             && let Some(element) = named(*node)
         {
-            rename_selected(shell, ui, kind, *node, element);
+            open_rename(shell, *node, element);
         }
         return;
     }

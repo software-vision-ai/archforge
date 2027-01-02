@@ -377,7 +377,9 @@ and the text colour for its name. A system boundary has no fill until you give i
   else: answer it or press Escape first.
 - Drag selected boxes to move them; the arrow keys nudge them, further with Shift. An arrow pressed
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
-- Double-click a box's name to rename it in place, or select the box and press F2. A name that is
+- Double-click a box's name to rename it in place, or select the box and press F2. When the name is out of
+  view, or behind the minimap or the toolbar, the diagram moves just as far as it takes to show it. Scroll or
+  zoom while the name is open, and the diagram stays where you put it until you type on. A name that is
   refused stays open, with the reason under it; Escape brings the old name back.
 - A name, a note's text or a class's member that you are still typing on a diagram ends when the diagram
   stops being shown. That happens when another diagram, a skill, a tab with **Effective contents** or a
