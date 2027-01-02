@@ -5,14 +5,15 @@ use serde_json::{Value as Json, json};
 
 use crate::commands::{
     a_what, classifier_of, element_of, fail, id_of, name_of, packaged_visibility, refuse, refuse_for, refuse_unseen, set_name,
-    set_packaged_visibility, text, uuid_of, what,
+    set_packaged_visibility, text, uuid_of, what, with_article,
 };
+use crate::inclusions;
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::package_relationships::Checks;
 use crate::participations;
 use crate::{
-    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
-    PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, extend, generalization, include,
+    ACTOR, ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INCLUDE, INTERFACE, INTERFACE_REALIZATION,
+    PACKAGE, PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, extend, generalization, include,
     interface_realization, package, property, substitution, typed_element, use_case,
 };
 
@@ -588,18 +589,19 @@ pub(crate) fn model_end(
         let template = crate::templates::template_of(store, parameter).map(|t| name_of(store, t)).unwrap_or_default();
         let why = Reason::WrongEnd { relationship, end, kind: "template parameter" };
         let said = format!("the template parameter {} of {template}", name_of(store, o));
-        let message = format!("{} is {said}; a {relationship} here joins {joins} only", text(p, key));
+        let message = format!("{} is {said}; {} here joins {joins} only", text(p, key), with_article(relationship));
         return Err(refuse(key, message).because(why));
     }
     if !store.class_of(o).is_ok_and(fits) {
         let why = Reason::WrongEnd { relationship, end, kind: what(store, o) };
-        let message = format!("{} is {}; a {relationship} here joins {joins} only", text(p, key), a_what(store, o));
+        let is = with_article(&crate::contexts::kind_word(store, o));
+        let message = format!("{} is {is}; {} here joins {joins} only", text(p, key), with_article(relationship));
         return Err(refuse(key, message).because(why));
     }
     if !crate::constraints::in_model(store, o) {
         return Err(refuse_unseen(
             key,
-            format!("{} is outside this project's model; a {relationship} here joins elements of one model", text(p, key)),
+            format!("{} is outside this project's model; {} here joins elements of one model", text(p, key), with_article(relationship)),
         ));
     }
     Ok(o)
@@ -1029,11 +1031,11 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision_if_given(ctx, p)?;
     let key = "relationship";
     let id = text(p, key);
-    let r = crate::RELATIONSHIPS.into_iter().find_map(|k| id_of(ctx.doc, p, key, k, "").ok()).ok_or_else(|| {
+    let r = crate::RELATIONSHIPS.into_iter().chain([INCLUDE]).find_map(|k| id_of(ctx.doc, p, key, k, "").ok()).ok_or_else(|| {
         refuse_unseen(
             key,
             format!(
-                "{} is no association, generalization, dependency, interface realization, association class or template binding",
+                "{} is no association, generalization, dependency, interface realization, association class, template binding or include",
                 crate::commands::short(id)
             ),
         )
@@ -1047,8 +1049,11 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     if class == DEPENDENCY {
         expected_revision(ctx, p)?;
     }
+    let (at, across) = if source { (End::Source, End::Target) } else { (End::Target, End::Source) };
     let c = if class == DEPENDENCY {
-        dependency_end(ctx.doc, p, "class", if source { End::Source } else { End::Target })?
+        dependency_end(ctx.doc, p, "class", at)?
+    } else if class == INCLUDE {
+        inclusions::goal_at(ctx.doc, p, "class", at)?
     } else if crate::is_association(class) {
         participations::end_of(ctx.doc, p, "class")?
     } else {
@@ -1056,12 +1061,12 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     };
     let second = match p.str("other") {
         Some(_) if class == ASSOCIATION => Some(participations::end_of(ctx.doc, p, "other")?),
-        Some(_) => return Err(refuse_unseen("other", "only an association moves both ends in one edit")),
+        Some(_) if class == INCLUDE => Some(inclusions::goal_at(ctx.doc, p, "other", across)?),
+        Some(_) => return Err(refuse_unseen("other", "only an association or an include moves both ends in one edit")),
         None => None,
     };
     let mut dropped: Vec<Json> = Vec::new();
     if crate::is_association(class) {
-        let (at, across) = if source { (End::Source, End::Target) } else { (End::Target, End::Source) };
         if class == ASSOCIATION_CLASS
             && let Some(refused) = association_class_end_refusal(ctx.doc, "class", at, c, Some(r))
         {
@@ -1125,6 +1130,8 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         }
         ctx.doc.set(r, interface_realization::CONTRACT, Value::Ref(c)).map_err(fail)?;
         mirror_ends(ctx.doc, r)?;
+    } else if class == INCLUDE {
+        inclusions::reconnect(ctx.doc, r, source, c, second)?;
     } else if class == crate::TEMPLATE_BINDING {
         if crate::figures::ends(ctx.doc, r).map(|(a, b)| if source { a } else { b }) != Some(c) {
             crate::bindings::reconnect(ctx.doc, r, source, c)?;
@@ -1244,11 +1251,13 @@ fn describe(store: &Store, r: Obj, found: &[crate::findings::Finding], checks: &
             "merged": to,
             "status": crate::package_relationships::merge_status(store, checks, r)?,
         }),
-        Some(c) if c == crate::INCLUDE || c == crate::EXTEND => {
-            let (kind, prop) = if c == crate::INCLUDE { ("include", include::ADDITION) } else { ("extend", extend::EXTENDED_CASE) };
-            let end = |o: Option<Obj>| o.map_or(Json::Null, |o| json!(id(o)));
+        Some(c) if c == INCLUDE => {
+            let (including, included) = inclusions::ends(store, r);
+            json!({ "id": id(r), "kind": "include", "name": name_of(store, r), "including": including.map(id), "included": included.map(id) })
+        }
+        Some(c) if c == crate::EXTEND => {
             let from = store.container(r).map_err(fail)?.map(|(owner, _)| owner);
-            json!({ "id": id(r), "kind": kind, "name": name_of(store, r), "from": end(from), "to": end(one(store, r, prop)) })
+            json!({ "id": id(r), "kind": "extend", "name": name_of(store, r), "from": from.map(id), "to": one(store, r, extend::EXTENDED_CASE).map(id) })
         }
         _ => json!({ "id": id(r), "kind": "dependency", "name": name_of(store, r), "client": from, "supplier": to }),
     };
@@ -1412,13 +1421,13 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         cmd!(
             "uml.relationship.reconnect",
             "Reconnect relationship",
-            &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding"],
+            &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding", "Include"],
             None,
             concat!(
-                "relationship: string; the association's, generalization's, dependency's, interface realization's, association class's or template binding's id\n",
-                "end: string, source|target; the end to move: the classifier it was drawn from (the specific one, the client, the implementing class, the bound element) or to; of an association with an actor or a use case, its from or its to as uml.relationship.list gives them, whichever it was made from: the actor is the source of each one that uml.association.add makes, while one that a file has may start with the use case\n",
-                "class: string; the id of the class, interface, enumeration, data type or primitive type the end moves to; an association's end never moves to an enumeration, a data type or a primitive type, and one between classes never to a component; between an actor and a use case, the actor's end moves only to another actor and the use case's only to another use case, never to a pair associated already; an association that a file has between other kinds keeps the kind at each end, a class and a component being one; refused when it would join two use cases with a subject in common; a generalization in a generalization set keeps its ends, refused naming its sets; a generalization's end keeps its rules: an interface specializes only an interface, a class never one, an enumeration only an enumeration, a data type only a data type, a primitive type only a primitive type, a built-in type nothing, and the general end never moves onto a final classifier; a realization's source is a class and its target an interface, the class realizing it once; an association class's ends move only onto a class or another association class; a template binding's source moves onto another class, interface or data type of the template's kind, keeping its arguments, and its target onto another template only when every parameter of that one has a default (else uml.template-binding.set gives the template with its arguments); a moved association's ends drop what they subset or redefine that the rules no longer allow, listed under dropped in the result; a dependency's end moves onto a package as well, of the model, never so that it joins one client to one supplier that another dependency of just those two ends joins already; dropped back on the end it has, with its expected_revision and its kept ends checked as for any move, it changes nothing in the model and is selected\n",
-                "other: string?; the id of the element that an association's other end moves to in the same edit, by the same rules; only the two ends that result count, so a pair is free though one of the two moves alone would make a pair associated already; left out or null, the other end stays; refused for any other relationship\n",
+                "relationship: string; the association's, generalization's, dependency's, interface realization's, association class's, template binding's or include's id\n",
+                "end: string, source|target; the end to move: the classifier it was drawn from (the specific one, the client, the implementing class, the bound element, the including use case) or to; of an association with an actor or a use case, its from or its to as uml.relationship.list gives them, whichever it was made from: the actor is the source of each one that uml.association.add makes, while one that a file has may start with the use case\n",
+                "class: string; the id of the class, interface, enumeration, data type or primitive type the end moves to, of an include the use case; an association's end never moves to an enumeration, a data type or a primitive type, and one between classes never to a component; between an actor and a use case, the actor's end moves only to another actor and the use case's only to another use case, never to a pair associated already; an association that a file has between other kinds keeps the kind at each end, a class and a component being one; refused when it would join two use cases with a subject in common; a generalization in a generalization set keeps its ends, refused naming its sets; a generalization's end keeps its rules: an interface specializes only an interface, a class never one, an enumeration only an enumeration, a data type only a data type, a primitive type only a primitive type, a built-in type nothing, and the general end never moves onto a final classifier; a realization's source is a class and its target an interface, the class realizing it once; an association class's ends move only onto a class or another association class; a template binding's source moves onto another class, interface or data type of the template's kind, keeping its arguments, and its target onto another template only when every parameter of that one has a default (else uml.template-binding.set gives the template with its arguments); a moved association's ends drop what they subset or redefine that the rules no longer allow, listed under dropped in the result; an include's end moves onto another use case only, never so that a use case includes one a second time or itself, directly or through others, judged without the include that moves, and it is always owned by the use case that includes; a dependency's end moves onto a package as well, of the model, never so that it joins one client to one supplier that another dependency of just those two ends joins already; dropped back on the end it has, with its expected_revision and its kept ends checked as for any move, it changes nothing in the model and is selected\n",
+                "other: string?; the id of the element that an association's or an include's other end moves to in the same edit, by the same rules; only the two ends that result count, so a pair is free though one of the two moves alone would be refused; left out or null, the other end stays; refused for any other relationship\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; needed to move a dependency's end, refused when left out, null or not the revision the model is at; for any other relationship checked whenever given, and left out or null not checked"
             ),
             has_reconnect_ends,
@@ -1427,10 +1436,10 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         cmd!(
             query "uml.relationship.list",
             "List relationships",
-            &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding"],
+            &["Association", "Generalization", "Dependency", "Interface realization", "Association class", "Template binding", "Include"],
             None,
             concat!(
-                "class: string?; the class's, interface's, enumeration's, data type's, primitive type's, association class's, actor's, use case's or component's id; give it or package, not both\n",
+                "class: string?; the class's, interface's, enumeration's, data type's, primitive type's, association class's, actor's, use case's or component's id; an include is listed at both of its use cases, with including and included in place of from and to; give it or package, not both\n",
                 "package: string?; a package's id, to list its imports, those it holds and those that import it, its merges, those it holds and those that merge it, and its dependencies either way; give it or class, not both"
             ),
             has_related,

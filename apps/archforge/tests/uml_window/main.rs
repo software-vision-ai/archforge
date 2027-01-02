@@ -29,6 +29,7 @@ mod edit_menu;
 mod edits_in_properties;
 mod effective;
 mod escape;
+mod inclusions;
 mod keys_of_the_selection;
 mod large_snapshot;
 mod line_ends;

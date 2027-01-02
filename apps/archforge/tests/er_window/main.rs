@@ -1172,15 +1172,15 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::commands::{ARRANGED, DIAGRAM_ELEMENT, NOTE, NOTE_LINK, STYLED};
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
-        Accepted, BindingFault, CommonSubject, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule,
-        MultiplicityFault, NoProperty, NotOneOf, ObjectsName, Parameter, ParticipationRule, Reason, Revision, SequenceRule, SizeRule, SlotNames,
-        SlotRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
+        Accepted, BindingFault, CommonSubject, DefaultKind, End, EndMisfit, GenerationRule, InUse, InclusionRule, Instance, LiteralValued,
+        MappingRule, MultiplicityFault, NoProperty, NotOneOf, ObjectsName, Parameter, ParticipationRule, Reason, Revision, SequenceRule, SizeRule,
+        SlotNames, SlotRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit, Values, WordPlace,
     };
     let named = [
         "class|association class|interface|enumeration|data type|primitive type|built-in type|package|profile|stereotype|applied stereotype",
         "metaclass|element|attribute|operation|literal|object|link|end|link end|qualifier|property|subsetted property|redefined property",
         "template parameter|parameter|classifier",
-        "generalization|generalization set|realization|binding|association|association end|dependency|constraint|constrained element",
+        "generalization|generalization set|realization|binding|association|association end|dependency|include|constraint|constrained element",
         "UML structure diagram|schema|table|column|relationship|domain|enum type|enum literal|sequence|view|key|primary key|unique constraint",
         "foreign key|foreign key column|check|index|index column|subtype|key column|skill|diagram|node|edge|label|waypoint|nesting level",
         "type|size|default|collation|width|height|fill|stroke|text|x|y|ER|UML",
@@ -1324,6 +1324,14 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::Participation(ParticipationRule::Plain),
         Reason::CommonSubject(Box::new(CommonSubject { goal: "Lend".into(), other: Some("Renew".into()), subject: "Desk".into() })),
         Reason::CommonSubject(Box::new(CommonSubject { goal: "Lend".into(), other: None, subject: "Desk".into() })),
+        Reason::Inclusion(Box::new(InclusionRule::Again { including: "Lend".into(), included: "Renew".into() })),
+        Reason::Inclusion(Box::new(InclusionRule::Circle { included: "Lend".into(), through: Box::new([]), omitted: 0, including: "Renew".into() })),
+        Reason::Inclusion(Box::new(InclusionRule::Circle {
+            included: "Lend".into(),
+            through: Box::new(["Find".into(), "Scan".into(), "Sort".into()]),
+            omitted: 2,
+            including: "Renew".into(),
+        })),
         Reason::TypeInUse(Box::new(TypeInUse { name: "money".into(), columns: vec!["price".into()], count: 1 })),
         Reason::UmlOwn { metaclass: None },
         Reason::UmlOwn { metaclass: Some("Class".into()) },

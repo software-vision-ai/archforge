@@ -109,13 +109,14 @@ fn participations_and_the_associations_that_a_file_has_beyond_them_are_saved_and
         before.each_ref().map(kinds),
         ["association", "association extend generalization include", "association extend generalization include"]
     );
-    let joins = |kind: &str| {
+    let joins = |kind: &str, ends: [&str; 2]| {
         let all = before[1]["relationships"].as_array().unwrap();
-        all.iter().filter(|r| r["kind"] == json!(kind)).map(|r| [&r["from"], &r["to"]].map(Json::to_string)).collect::<BTreeSet<_>>()
+        all.iter().filter(|r| r["kind"] == json!(kind)).map(|r| ends.map(|end| r[end].to_string())).collect::<BTreeSet<_>>()
     };
     let between = |one: &str, other: &str| [one, other].map(|name| json!(made[name]).to_string());
-    assert_eq!(joins("include"), [between("Lend a book", "Check the card"), between("Renew a loan", "Lend a book")].into());
-    assert_eq!(joins("extend"), [between("Lend a book", "Renew a loan"), between("Renew a loan", "Lend a book")].into());
+    let includes = [between("Lend a book", "Check the card"), between("Renew a loan", "Lend a book")];
+    assert_eq!(joins("include", ["including", "included"]), includes.into());
+    assert_eq!(joins("extend", ["from", "to"]), [between("Lend a book", "Renew a loan"), between("Renew a loan", "Lend a book")].into());
     let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Participations").expect("it opens");
     assert_eq!(listed(&mut back), before);
     for (line, end, onto) in [("borrows", "source", "Librarian"), ("comes before", "target", "Lend a book")] {

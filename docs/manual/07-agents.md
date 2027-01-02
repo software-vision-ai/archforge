@@ -1366,7 +1366,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `uml_use_case_subject_add` and `uml_use_case_subject_remove` say which classes and components offer it, its
   subjects; they never change its owner, and a move never changes them. `uml_use_case_list` lists the use
   cases of one owner, or without an owner those of the whole model, each with its id, name, description, owner,
-  `path` from the root package down to its owner, subjects, extension points, includes and extends.
+  `path` from the root package down to its owner, subjects, extension points and extends, and under `includes` the id
+  and the name of each use case it includes, with the id of that `include`.
   `uml_package_list` counts each package's own `use_cases`. A use case is no classifier here, as an actor is
   none, and it is refused in the same places, saying it is a use case.
   `diagram_place` shows it on a UML use case diagram as an ellipse with its name inside, 240 by 92 unless a size
@@ -1386,7 +1387,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   With the other end's new element as `other` it moves both in one edit: only the pair that results counts, so
   it works too where one of the two moves alone would make a pair that is associated already.
   `uml_relationship_list` takes an actor's, a use case's or a component's id as `class`, and lists a use case's includes and
-  extends too. An actor with an actor, or with an interface, an enumeration, a data type or a primitive type, is
+  extends too, whichever end it is at. An actor with an actor, or with an interface, an enumeration, a data type or a primitive type, is
   refused as UML rules it out. A class or a component with an actor, and a use case with anything but an actor, is
   refused as Archforge makes none; those a project has from elsewhere are listed, renamed, moved and removed like
   the others, each end only onto an element of its own kind. Two associated use cases never get a subject in
@@ -1396,6 +1397,19 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   the diagram and leaves the association. `diagram_place` draws no line, so connect after it. An association of two use
   cases, which only a project from elsewhere has, is drawn too; one that ends at a class or a component is refused,
   saying so.
+- **Use cases that include others**: `uml_include_add` says that the use case `including` always does what the use
+  case `included` does, wherever the two are owned. Anything else at either end is refused, saying what it is. A use case
+  includes another once: a second time it is refused, with the id of the include there is. None includes itself,
+  directly or through others. The refusal then names the use cases on the shortest way back, such as *Reserve a book
+  already includes Check availability through Find a copy*, and of more than four between them the first two, the
+  last and how many more. Only includes count in this, neither extends nor generalizations nor associations.
+  `uml_relationship_list` gives an include its two use cases as `including` and `included`, in place of `from` and
+  `to`. `uml_relationship_reconnect` moves the `source`, the use case that includes, or the `target`, and with
+  `other` both in one edit, judged without the include that moves. The include keeps its id and its description, and
+  always belongs to the use case that includes. `element_describe` describes it and `element_remove` removes it; it
+  goes with either use case too. A batch that would close a circle is refused as a whole. A circle, or a pair that is included
+  twice, in a project from elsewhere stays until you move or remove an include of it. No diagram draws an include yet, so
+  `diagram_connect` refuses one.
 - **Objects**: `uml_object_add` makes an object in a package, named or anonymous, an instance of
   none or more of the model's classes, interfaces, data types, enumerations, primitive types or
   association classes, abstract and built-in ones among them; never a stereotype, which is applied

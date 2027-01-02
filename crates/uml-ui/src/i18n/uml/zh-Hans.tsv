@@ -63,6 +63,8 @@ str		The importing end is {what}, not a package of this model. A package import 
 str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	被导入端是{what}，不是此模型中的包。包导入连接两个包；未做任何更改。
 str		The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	接收端是{what}，不是此模型中的包。包合并连接两个包；未做任何更改。
 str		The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	被合并端是{what}，不是此模型中的包。包合并连接两个包；未做任何更改。
+str		The including end is {what}, not a use case. An include joins two use cases.	包含端是{what}，不是用例。包含关系连接两个用例。
+str		The included end is {what}, not a use case. An include joins two use cases.	被包含端是{what}，不是用例。包含关系连接两个用例。
 str		This relationship is a dependency already. Choose a package import or a package merge.	此关系已经是依赖。请选择包导入或包合并。
 str		This relationship is a package import already. Choose a dependency or a package merge.	此关系已经是包导入。请选择依赖或包合并。
 str		This relationship is a package merge already. Choose a dependency or a package import.	此关系已经是包合并。请选择依赖或包导入。
@@ -131,6 +133,7 @@ str	refusal	a template parameter	模板参数
 str	refusal	a generalization set	泛化集
 str	refusal	an association end	关联端
 str	refusal	a package import	包导入
+str	refusal	an include	包含关系
 str		Literals carry no skills	字面量不带技能
 str		Built-in types carry no skills	内置类型不带技能
 str		Types keeps the built-in types, so it stays while it holds them	Types 存放内置类型，因此在存放它们期间会保留
@@ -705,6 +708,11 @@ str		Drop this end on another use case	请将此端放在另一个用例上
 str		Drop this end on another actor	请将此端放在另一个参与者上
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} 与 {other} 已关联或将会关联，而 {subject} 会同时是两者的主题。UML 不允许相互关联的用例有共同的主题。
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} 与自身已关联或将会关联，而 {subject} 会是它的主题。UML 不允许相互关联的用例有共同的主题。
+str		A use case cannot include itself	用例不能包含自身
+str		{including} includes {included} already	{including} 已包含 {included}
+str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} 已包含 {including}。用例不能包含自身，通过其他用例间接包含也不行。
+str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} 已通过 {goals} 包含 {including}。用例不能包含自身，通过其他用例间接包含也不行。
+plural		{n} more use case	另外 {n} 个用例
 str		An interface specializes only an interface	接口只能特化接口
 str		A class cannot specialize an interface	类不能特化接口
 str		An enumeration specializes only an enumeration	枚举只能特化枚举
@@ -968,6 +976,8 @@ str		General	一般
 str		Generalization	泛化
 str		Interface realization	接口实现
 str		Generalization · model	泛化 · 模型
+str		Include	包含关系
+str		Include · model	包含关系 · 模型
 str		Implementing class	实现类
 str		Interface realization · model	接口实现 · 模型
 str		A set groups generalizations of one class.	一个集合只归组同一个类的泛化。
@@ -1189,6 +1199,7 @@ str		On this package import · {n}	在此包导入上 · {n}
 str		On this package access · {n}	在此包访问上 · {n}
 str		On this package merge · {n}	在此包合并上 · {n}
 str		On this generalization · {n}	在此泛化上 · {n}
+str		On this include · {n}	在此包含关系上 · {n}
 str		On this interface realization · {n}	在此接口实现上 · {n}
 str		Only a class implements an interface	只有类能实现接口
 str		Or type a number or range	或输入数字或范围
@@ -1206,6 +1217,7 @@ str		This package import	此包导入
 str		This package access	此包访问
 str		This package merge	此包合并
 str		This generalization	此泛化
+str		This include	此包含关系
 str		This interface realization	此接口实现
 str		To	到
 str		Type a whole number, a range such as 2..5, or *.	请输入整数、范围（如 2..5）或 *。

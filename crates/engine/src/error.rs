@@ -84,6 +84,7 @@ pub enum Reason {
     NaryAggregates,
     Participation(ParticipationRule),
     CommonSubject(Box<CommonSubject>),
+    Inclusion(Box<InclusionRule>),
     KindNotSupported { kind: &'static str },
     TooMany { kind: &'static str, max: usize },
     NeedsArgument(Box<[Parameter]>),
@@ -289,6 +290,12 @@ pub struct CommonSubject {
     pub goal: Box<str>,
     pub other: Option<Box<str>>,
     pub subject: Box<str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InclusionRule {
+    Again { including: Named, included: Named },
+    Circle { included: Named, through: Box<[Named]>, omitted: usize, including: Named },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

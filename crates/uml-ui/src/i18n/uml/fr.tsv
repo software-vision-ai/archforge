@@ -63,6 +63,8 @@ str		The importing end is {what}, not a package of this model. A package import 
 str		The imported end is {what}, not a package of this model. A package import joins two packages; nothing was changed.	L'extrémité importée est {what}, et non un paquetage de ce modèle. Une importation de paquetage relie deux paquetages ; rien n'a été modifié.
 str		The receiving end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	L'extrémité réceptrice est {what}, et non un paquetage de ce modèle. Une fusion de paquetages relie deux paquetages ; rien n'a été modifié.
 str		The merged end is {what}, not a package of this model. A package merge joins two packages; nothing was changed.	L'extrémité fusionnée est {what}, et non un paquetage de ce modèle. Une fusion de paquetages relie deux paquetages ; rien n'a été modifié.
+str		The including end is {what}, not a use case. An include joins two use cases.	L’extrémité qui inclut est {what}, et non un cas d’utilisation. Une inclusion relie deux cas d’utilisation.
+str		The included end is {what}, not a use case. An include joins two use cases.	L’extrémité incluse est {what}, et non un cas d’utilisation. Une inclusion relie deux cas d’utilisation.
 str		This relationship is a dependency already. Choose a package import or a package merge.	Cette relation est déjà une dépendance. Choisissez une importation de paquetage ou une fusion de paquetages.
 str		This relationship is a package import already. Choose a dependency or a package merge.	Cette relation est déjà une importation de paquetage. Choisissez une dépendance ou une fusion de paquetages.
 str		This relationship is a package merge already. Choose a dependency or a package import.	Cette relation est déjà une fusion de paquetages. Choisissez une dépendance ou une importation de paquetage.
@@ -131,6 +133,7 @@ str	refusal	a template parameter	un paramètre de modèle
 str	refusal	a generalization set	un ensemble de généralisations
 str	refusal	an association end	une extrémité d’association
 str	refusal	a package import	une importation de paquetage
+str	refusal	an include	une inclusion
 str		Literals carry no skills	Les littéraux ne portent pas de compétences
 str		Built-in types carry no skills	Les types intégrés ne portent pas de compétences
 str		Types keeps the built-in types, so it stays while it holds them	Types garde les types intégrés, il reste donc tant qu’il les contient
@@ -705,6 +708,11 @@ str		Drop this end on another use case	Déposez cette extrémité sur un autre c
 str		Drop this end on another actor	Déposez cette extrémité sur un autre acteur
 str		{goal} and {other} are associated, or would be, and {subject} would be a subject of both. UML allows associated use cases no common subject.	{goal} et {other} sont associés, ou le seraient, et {subject} serait un sujet des deux. UML n’autorise aucun sujet commun à des cas d’utilisation associés.
 str		{goal} is associated with itself, or would be, and {subject} would be its subject. UML allows associated use cases no common subject.	{goal} est associé à lui-même, ou le serait, et {subject} serait son sujet. UML n’autorise aucun sujet commun à des cas d’utilisation associés.
+str		A use case cannot include itself	Un cas d’utilisation ne peut pas s’inclure lui-même
+str		{including} includes {included} already	{including} inclut déjà {included}
+str		{included} already includes {including}. A use case cannot include itself, even through another use case.	{included} inclut déjà {including}. Un cas d’utilisation ne peut pas s’inclure lui-même, même par un autre cas d’utilisation.
+str		{included} already includes {including} through {goals}. A use case cannot include itself, even through another use case.	{included} inclut déjà {including} par {goals}. Un cas d’utilisation ne peut pas s’inclure lui-même, même par un autre cas d’utilisation.
+plural		{n} more use case	{n} autre cas d’utilisation|{n} autres cas d’utilisation
 str		An interface specializes only an interface	Une interface ne spécialise qu’une interface
 str		A class cannot specialize an interface	Une classe ne peut pas spécialiser une interface
 str		An enumeration specializes only an enumeration	Une énumération ne spécialise qu’une énumération
@@ -968,6 +976,8 @@ str		General	Générale
 str		Generalization	Généralisation
 str		Interface realization	Réalisation d’interface
 str		Generalization · model	Généralisation · modèle
+str		Include	Inclusion
+str		Include · model	Inclusion · modèle
 str		Implementing class	Classe qui implémente
 str		Interface realization · model	Réalisation d’interface · modèle
 str		A set groups generalizations of one class.	Un ensemble regroupe des généralisations d'une seule classe.
@@ -1189,6 +1199,7 @@ str		On this package import · {n}	Sur cette importation de paquetage · {n}
 str		On this package access · {n}	Sur cet accès au paquetage · {n}
 str		On this package merge · {n}	Sur cette fusion de paquetages · {n}
 str		On this generalization · {n}	Sur cette généralisation · {n}
+str		On this include · {n}	Sur cette inclusion · {n}
 str		On this interface realization · {n}	Sur cette réalisation d’interface · {n}
 str		Only a class implements an interface	Seule une classe implémente une interface
 str		Or type a number or range	Ou saisissez un nombre ou une plage
@@ -1206,6 +1217,7 @@ str		This package import	Cette importation de paquetage
 str		This package access	Cet accès au paquetage
 str		This package merge	Cette fusion de paquetages
 str		This generalization	Cette généralisation
+str		This include	Cette inclusion
 str		This interface realization	Cette réalisation d’interface
 str		To	Vers
 str		Type a whole number, a range such as 2..5, or *.	Saisissez un nombre entier, une plage comme 2..5, ou *.

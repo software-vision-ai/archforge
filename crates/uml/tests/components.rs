@@ -719,6 +719,7 @@ fn beside(s: &mut S, cmd: &str, key: &str, made: &[(&'static str, String)], comp
             json!({ "target_kind": "package_merge", "token": token })
         }
         ("uml.relationship.reconnect", "other") => json!({ "relationship": of("line") }),
+        ("uml.include.add", "included") => json!({ "including": of("use_case") }),
         ("uml.qualifier.add", "type") => json!({ "association": of("line") }),
         ("uml.association.add-nary", "classes") => json!({ "classes": [of("class"), of("to"), component] }),
         ("uml.stereotype.set-value", _) => json!({ "values": ["x"] }),

@@ -67,6 +67,7 @@ pub mod generalization_sets;
 mod generated;
 pub mod import_findings;
 pub mod imports;
+pub mod inclusions;
 pub mod limits;
 pub mod links;
 pub mod lists;
@@ -502,6 +503,7 @@ pub fn specs() -> Vec<archforge_engine::CommandSpec<Store, ProjectView>> {
         actors::specs,
         components::specs,
         use_cases::specs,
+        inclusions::specs,
         members::specs,
         relations::specs,
         package_relationships::specs,

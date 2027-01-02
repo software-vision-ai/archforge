@@ -2389,7 +2389,8 @@ are in **Models**, in the search and in **Properties**, and on UML use case diag
   diagrams of any of them, and the ellipses that show them on other diagrams.
 
 A use case is no type. It takes no part in an object, a template, a constraint or a stereotype yet, and it
-carries no skills. The one relationship it takes part in is an association with an actor.
+carries no skills. It takes part in two relationships: an association with an actor, and an include with another
+use case, see [Use cases that include others](#use-cases-that-include-others).
 
 ### Actors that take part in use cases
 
@@ -2452,6 +2453,25 @@ and the rows under **Associations** still take you from one element to the next.
 <!-- picture: workspace-use-case-association light | Properties of the association borrows: its name, the actor Member and the use case Lend a book with an arrow beside each, the sentence Member participates in Lend a book, Cancel and Apply -->
 
 <!-- picture: workspace-use-case-actors dark | Properties of the use case Lend a book: its owner, no subjects, and under Associations the actors Librarian at the desk and Member -->
+
+### Use cases that include others
+
+An *include* between two use cases says that the one always does what the other does. *Reserve a book* and
+*Renew a loan* both include *Check availability*. It stays one use case, described in one place, however many
+include it. An agent makes an include, see [Agents](07-agents.md). No diagram draws one yet, and the window offers
+no way to make one.
+
+One use case includes another once, and the other may include others in turn. No use case includes itself, directly
+or through others. Where *Check availability* includes *Find a copy*, an include from *Find a copy* to *Check
+availability* is refused. The reason names the use cases on the way back, in their order.
+
+An include stays with its two use cases through new names and new owners, whatever packages they are in. An agent can
+move either end, or both in one step, to another use case. Deleting one of the two deletes the include with it; the
+question before counts it among the relationships that go along, and undo brings all back.
+
+A project made elsewhere may have use cases that include each other in a circle, or one that includes another twice.
+Archforge opens it, keeps what it has and takes every other edit. It refuses only an include that would be one more of
+either.
 
 ### Components
 
@@ -3619,7 +3639,7 @@ following.
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
 | Actors | Actors in a package, named and described, moved to another package, listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as a stick figure. An actor is associated with the use cases it takes part in, by a line on a use case diagram or by an agent, and **Properties** list these associations and change their ends. |
 | Components | Components in a package, named and described, moved to another package, with the use cases they own and offer, as the context of UML use case diagrams and as system boundaries on them; listed in **Models** and found by the search. No UML structure diagram shows one, and no relationship can be made with one. |
-| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. Classes and components stand on those diagrams as system boundaries. Extension points, `«include»` and `«extend»` cannot be made yet. |
+| Use cases | Use cases in a package, a classifier, a component, an actor or another use case, named and described, with their subjects; listed in **Models**, found by the search, and made and shown on any number of UML use case diagrams as an ellipse. They move to another owner in **Properties** and in **Models**, and an agent sets their subjects. Classes and components stand on those diagrams as system boundaries. An agent makes one use case include another (`«include»`), never in a circle, which no diagram draws yet. Extension points and `«extend»` cannot be made yet. |
 | Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; a link of an association class is an object too, with a card of its own. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |

@@ -39,6 +39,8 @@ Manual: `docs/manual/07-agents.md`.
 - AA-12: an actor and a use case are associated with `uml_association_add`, and either end is moved with
   `uml_relationship_reconnect`; what UML rules out and what Archforge does not make are refused, each with its own
   reason, and no edit gives two associated use cases a subject in common (UC-31 there).
+- AA-13: a use case includes another with `uml_include_add`, either end or both are moved with `uml_relationship_reconnect`,
+  and what would close a circle, or include a use case a second time, is refused by the names of the use cases (UC-34 there).
 
 ## How to get to it (user POV)
 
@@ -139,6 +141,18 @@ Preconditions: a run with a project open.
   takes it along, and undo brings it back. In the project `kept` of the prepared files, with Renew and Return
   associated, `uml.use-case.subject.add` of a subject that the other has is refused, naming both use cases and the
   subject.
+- AA-13, includes, through `$V exec` with a project open: in a package Library with the use cases Reserve, Renew, Check and
+  Find and an actor Member, `uml.include.add {"including": <Reserve>, "included": <Check>}` answers its id, one undo step
+  `Add include`, and Renew includes Check in the same way. `uml.relationship.list` with `class` Check gives both, each with
+  `including` and `included` and without `from` and `to`; `uml.use-case.list` gives Reserve `includes` `[{id, name: "Check",
+  include}]`. Let Check include Find. Refused, changing nothing: Reserve and Check again, "Reserve includes Check already";
+  Reserve with itself, "a use case cannot include itself"; `{"including": <Find>, "included": <Reserve>}`, "Reserve already
+  includes Find through Check. A use case cannot include itself, even through another use case."; Member at either end, "is an actor".
+  `uml.relationship.reconnect {"relationship": <the first>, "end": "source", "class": <Renew>, "other": <Find>}` moves both
+  ends in one undo step, and the include keeps its id. `element.describe` describes it. `element.remove {"ids": [<Check>]}` takes along
+  every include at it, and undo brings them back. Merge two branches that each add one half of a circle
+  ([merged-branches.md](merged-branches.md) has the way): the project opens with both, `uml.use-case.rename` and an include
+  between two others work, and removing one of the two includes repairs it.
 - AA-7, links, through `$V exec` with a project open: in a package Family, a class Person, an
   association `uml.association.add {"from": <Person>, "to": <Person>, "name": "parenthood"}` with
   its ends' roles set to `father` and `son` (`uml.association.set-end`), and the objects don and

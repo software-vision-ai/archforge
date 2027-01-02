@@ -1,6 +1,6 @@
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
-use archforge_mof::{ClassId, Obj, PropId, Store, Value};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Named, Params, Reason};
+use archforge_mof::{ClassId, Obj, PropId, Store, Value, same_name};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{
@@ -116,6 +116,16 @@ fn up(store: &Store, o: Obj, owner: fn(&Store, Obj) -> Option<Obj>) -> Vec<Obj> 
 
 pub fn owners(store: &Store, o: Obj) -> Vec<Obj> {
     up(store, o, owner_of)
+}
+
+pub(crate) fn told_apart(store: &Store, among: &[Obj], o: Obj) -> Named {
+    let name = name_of(store, o);
+    let shared = among.iter().any(|other| *other != o && same_name(&name_of(store, *other), &name));
+    if name.is_empty() || !shared {
+        return crate::profiles::named(store, o);
+    }
+    let path: Vec<String> = owners(store, o).into_iter().chain([o]).map(|o| name_of(store, o)).collect();
+    Named::Name(path.join("::"))
 }
 
 pub fn owner_chain(store: &Store, c: Obj) -> Vec<Obj> {

@@ -273,6 +273,7 @@ pub(crate) fn what(store: &Store, o: Obj) -> &'static str {
         Some(c) if c == ASSOCIATION_CLASS => "association class",
         Some(c) if c == crate::ASSOCIATION => "association",
         Some(c) if c == crate::GENERALIZATION => "generalization",
+        Some(c) if c == crate::INCLUDE => "include",
         Some(c) if c == INTERFACE => "interface",
         Some(c) if c == ENUMERATION => "enumeration",
         Some(c) if c == DATA_TYPE => "data type",
@@ -937,6 +938,7 @@ fn removal_of(store: &Store, objs: &[Obj]) -> Result<Removal, CommandError> {
         crate::ACTOR,
         crate::USE_CASE,
         crate::COMPONENT,
+        crate::INCLUDE,
     ];
     let incident = at_packages_going(store, objs);
     let (gone_classes, gone_generalizations) = going_for_constraints(store, objs);

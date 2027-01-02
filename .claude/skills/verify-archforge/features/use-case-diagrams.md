@@ -278,7 +278,7 @@ that own use cases and offer them.
   A taken name refuses the move with the reason. Use cases are made in it and moved into it and out of it (UC-29), it
   is a subject of others and the context of use case diagrams. It nests nothing else. Lists of types, of an object's
   classifiers, of constrained elements and of ends have none. Its row dropped on a use case diagram shows it there
-  (UC-34), and on any other canvas it is refused.
+  (UC-35), and on any other canvas it is refused.
   Deleting it takes its own use cases, with their ellipses, and its diagrams, which the question names, and what it
   only offers stays; deleting a package hands its components up. The search finds one as `Component · ` and its path.
   No relationship is made with one: an actor or a use case at the other end is refused as what UML allows and Archforge
@@ -317,7 +317,14 @@ that own use cases and offer them.
   stays and can be applied. Cancel and Apply are in sight after every pick, in a low window too. A direction or an aggregation that a file gives shows as a sentence with a button that removes it. Roles
   and multiplicities do not show and are kept. Associations that only a file has, such as an actor with a class, stand
   in the same lists and show the Properties of an association between classes.
-- UC-34: a class or a component as a system boundary on use case diagrams (AR-974). Its row in Models dragged onto a
+- UC-34: a use case that includes another (AR-978). An agent makes the include with `uml.include.add`, once for each
+  pair and never in a circle, and moves either end or both with `uml.relationship.reconnect`. No diagram draws it yet,
+  Models has no row for it and nothing in the window makes one. The include just made is selected: Properties call it
+  an Include, hold its description alone, and Skills say that relationships carry none. The question before a use case
+  or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Working
+  changes and a comparison name it "Reserve → Check" with the kind Include. A reason from a refused one names the use
+  cases in the person's language.
+- UC-35: a class or a component as a system boundary on use case diagrams (AR-974). Its row in Models dragged onto a
   use case diagram, or an agent's `diagram.place`, shows it there as a rectangle of 480 by 400 with square corners,
   «class» or «component» at its upper left and its name under that, and nothing else of it; a class inside a class too,
   whatever package holds it. An association class, an interface, a stereotype and every other kind are refused there,
@@ -874,12 +881,12 @@ package.
   - Move: pick `Shop` in Owner, then drag the row back onto `Services`; a second `Kiosk`, a class, in `Shop` has the
     move refused with its name. `uml.component.list` gives the same id, description and use cases each time.
   - Drag the row onto a structure diagram: "A diagram of this kind does not show Kiosk." On a use case diagram it
-    stands as a system boundary (UC-34).
+    stands as a system boundary (UC-35).
   - `$V exec diagram.add '{"kind":"uml.use-case","element":"<Kiosk>","name":"Kiosk goals"}'`, then Delete on the row:
     the question names `Scan the book` and the diagram; take it, and `Lend a book` is there without the subject. Undo
     brings all back under the same ids. Save, close and reopen: `uml.component.list` is the same.
   - The offscreen screen `workspace-component-properties` shows the rows and Properties, in light and `dark`.
-- System boundaries (UC-34): the package `Services` with the class `Desk` (two attributes, an operation and a nested class
+- System boundaries (UC-35): the package `Services` with the class `Desk` (two attributes, an operation and a nested class
   `Drawer`), the component `Member services`, an interface `Payable`, the actor `Member` and three use cases, a structure
   diagram `Classes` with the card of `Desk`, and the use case diagrams `Lending` and `Returns`.
   - Put two use cases and `Member` on `Lending`, then drag `Desk` (`workspace.explorer.row.<Desk>`) onto it: a rectangle
