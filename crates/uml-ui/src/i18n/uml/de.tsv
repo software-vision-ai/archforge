@@ -857,6 +857,7 @@ str		Relationship kinds	Beziehungsarten
 str		Shared	Geteilt
 str		Drag a line end onto another class.	Ziehen Sie ein Linienende auf eine andere Klasse.
 str		Drag a line end onto another actor or use case.	Ziehen Sie ein Linienende auf einen anderen Akteur oder Anwendungsfall.
+str		Drag a line end onto another use case.	Ziehen Sie ein Linienende auf einen anderen Anwendungsfall.
 str		Drag a line end onto another class or package.	Ziehen Sie ein Linienende auf eine andere Klasse oder ein anderes Paket.
 str		Drag the class end onto another class, the interface end onto another interface.	Ziehen Sie das Klassenende auf eine andere Klasse, das Schnittstellenende auf eine andere Schnittstelle.
 str		End at {class}	Ende bei {class}
@@ -1128,6 +1129,16 @@ str		It is a composition: {whole} is the whole, {part} its part.	Sie ist eine Ko
 str		Remove direction	Richtung entfernen
 str		Remove aggregation	Aggregation entfernen
 str		Remove composition	Komposition entfernen
+str		Including use case	Inkludierender Anwendungsfall
+str		Included use case	Inkludierter Anwendungsfall
+str		{including} uses the behaviour of {included}.	{including} nutzt das Verhalten von {included}.
+str		After Apply, {including} uses the behaviour of {included}.	Nach „Übernehmen“ nutzt {including} das Verhalten von {included}.
+str		includes it already	inkludiert ihn bereits
+str		included already	bereits inkludiert
+str		would create a cycle	ergäbe einen Zyklus
+str		Pick another use case first	Wählen Sie zuerst einen anderen Anwendungsfall
+str		The including use case you picked was removed in the meantime.	Der gewählte inkludierende Anwendungsfall wurde inzwischen entfernt.
+str		The included use case you picked was removed in the meantime.	Der gewählte inkludierte Anwendungsfall wurde inzwischen entfernt.
 str		Associations · {n}	Assoziationen · {n}
 str		This actor takes part in no use case yet.	Dieser Akteur nimmt noch an keinem Anwendungsfall teil.
 str		No actor takes part in this use case yet.	An diesem Anwendungsfall nimmt noch kein Akteur teil.

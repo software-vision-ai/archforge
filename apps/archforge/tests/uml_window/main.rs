@@ -32,6 +32,7 @@ mod effective;
 mod escape;
 mod include_drawing;
 mod include_lines;
+mod include_properties;
 mod inclusions;
 mod keys_of_the_selection;
 mod large_snapshot;

@@ -13,6 +13,7 @@ use archforge_shell_api::widgets::{self, egui_id};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::{Value as Json, json};
 
+use crate::uml_inclusion::Including;
 use crate::uml_panel::{OwnerList, OwnerRow, owner_select};
 use crate::uml_participation::Participating;
 use crate::uml_state::{ROLES, menus, uml, uml_mut};
@@ -22,7 +23,7 @@ use crate::ux::{self, Palette, icons, types};
 const CANCEL_WIDTH: f32 = 84.0;
 const APPLY_WIDTH: f32 = 88.0;
 
-const KINDS: [&dyn Kind; 1] = [&Participating];
+const KINDS: [&dyn Kind; 2] = [&Participating, &Including];
 
 pub(crate) struct Role {
     pub key: &'static str,

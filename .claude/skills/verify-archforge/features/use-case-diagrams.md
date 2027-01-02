@@ -319,8 +319,12 @@ that own use cases and offer them.
   in the same lists and show the Properties of an association between classes.
 - UC-34: a use case that includes another (AR-978). An agent makes the include with `uml.include.add`, once for each
   pair and never in a circle, and moves either end or both with `uml.relationship.reconnect`. Its line is UC-36; Models has
-  no row for it. The include just made is selected: Properties call it
-  an Include, hold its description alone, and Skills say that relationships carry none. The question before a use case
+  no row for it. The include just made is selected, and its Properties work as those of UC-33 do, from the same code: the
+  title Include with the owner of the including use case, the selects Including use case and Included use case, each with
+  its path and the button that goes there, "Reserve a book uses the behaviour of Check availability.", Cancel and Apply, and
+  no name. Each list has every use case; those that cannot be taken stand last with "itself", "included already",
+  "includes it already" or "would create a cycle", and the pair that Apply makes counts, so that two picks turn an include
+  round. Skills say that relationships carry none. The question before a use case
   or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Working
   changes and a comparison name it "Reserve → Check" with the kind Include. A reason from a refused one names the use
   cases in the person's language.
@@ -748,8 +752,8 @@ package.
   removed, `--screen workspace-delete-context`
   for the question, `--screen workspace-use-case-diagram`, `--screen workspace-actor-figures`,
   `workspace-use-case-figures` and `workspace-system-boundaries` for the figures, `--screen workspace-use-case-lines`
-  and `workspace-use-case-line-dragged` for the lines, `--screen workspace-include-lines`, `workspace-include-dragged` and
-  `workspace-include-cycle` for an include, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
+  and `workspace-use-case-line-dragged` for the lines, `--screen workspace-include-lines`, `workspace-include-dragged`,
+  `workspace-include-cycle` and `workspace-include-properties` for an include, and `--screen workspace-new-actor`, `workspace-new-actor-name-taken`,
   `workspace-new-use-case` and `workspace-new-use-case-owners` for the form, each in
   light and `dark`; the first with `--size 583x750` for the cards one above the other.
 
@@ -926,6 +930,20 @@ package.
     sentence on its aggregation with `.aggregation.remove`, each one undo step. `stands at` shows From, To and both ends
     with every control, and `helps with` its three ends by name.
   - The offscreen screens `workspace-use-case-association` and `workspace-use-case-actors` show both panels.
+- Properties of an include (UC-34): `uml.use-case.add` `Reserve a book`, `Check availability`, `Find a copy` and `Renew a
+  loan`, `uml.include.add` from the first to the second, which selects it, and from the second to the third.
+  - `workspace.properties.include.including` and `.included` show the paths, `.said` "Reserve a book uses the behaviour
+    of Check availability.", and `.cancel` and `.apply` are off. There is no `workspace.properties.name`.
+  - Open `.included`, type `renew` and press Enter: `.said` starts with "After Apply", and `uml.relationship.list` is as
+    before. `.apply`: the include keeps its id, `document.inspect` gives "Reconnect relationship" as `undo`, and one undo
+    brings `Check availability` back.
+  - Open `.including`: `Find a copy` stands last, "would create a cycle". Pick it: `.refused` names the two use cases, and
+    `.apply` leaves the model as it is. Pick `Check availability` there, "itself", and `Reserve a book` for `.included`:
+    the sentence says the include the other way round, and `.apply` makes it in one undo step.
+  - With both picked, `element.remove` one of them: the notice names which of the two was removed, and the other can
+    still be applied. `.cancel`: the notice is gone.
+  - The rest as for an association above: the arrows, an earlier version, `launch --size 1000x600`, and Tab, Space and
+    Enter alone.
 - Components (UC-30): packages `Services` and `Shop`, the class `Desk` in both, the actor `Member` and the use case
   `Lend a book` in `Services`.
   - Right click `Services` (`workspace.explorer.row.<Services>`), `workspace.explorer.contextMenu.newInside` →

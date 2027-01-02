@@ -2466,14 +2466,36 @@ One use case includes another once, and the other may include others in turn. No
 or through others. Where *Check availability* includes *Find a copy*, an include from *Find a copy* to *Check
 availability* is refused. The reason names the use cases on the way back, in their order.
 
-An include stays with its two use cases through new names and new owners, whatever packages they are in. You move an
-end to another use case on the diagram, and an agent moves either end, or both in one step. Deleting one of the two
-deletes the include with it; the question before counts it among the relationships that go along, and undo brings all
-back.
+An include stays with its two use cases through new names and new owners, whatever packages they are in. You and an
+agent can move either end, or both in one step, to another use case. Deleting one of the two deletes the include with
+it; the question before counts it among the relationships that go along, and undo brings all back.
 
 A project made elsewhere may have use cases that include each other in a circle, or one that includes another twice.
 Archforge opens it, keeps what it has and takes every other edit. It refuses only an include that would be one more of
 either.
+
+### Properties of an include
+
+Click the line of the include on a use case diagram. **Properties** then show it:
+
+- **Including use case** and **Included use case**, always in this order, each with its whole path. The arrow beside
+  one goes to that use case: it is selected, and the open diagram moves to it if it shows it.
+- A sentence that says what the one takes from the other, such as *Reserve a book uses the behaviour of Check
+  availability.*
+
+An include has no name of its own. To change which use case includes which, open one of the two or both, pick another
+use case and choose **Apply**, as for
+[an association](#properties-of-an-association-of-an-actor-and-a-use-case). The sentence says what will be true, both
+ends move in one undo step, and **Cancel** and Escape leave the include as it was. The include keeps its description,
+and its line goes along as an association's does.
+
+Each list shows every use case of the model. Those that cannot be taken come last, each with the reason: *itself* for
+the use case at the other end, *included already* or *includes it already* for a pair that there is, and *would create a
+cycle*. You can still pick one, when you then pick another use case for the other end too. That is how to turn an
+include round: pick each use case for the end of the other. What counts is the pair after **Apply**. Where that pair is
+not possible, the reason stands in place of the sentence, with the use cases on the way back, and nothing changes.
+
+<!-- picture: workspace-include-properties light | Properties of an include: the including use case Reserve a book and the included use case Check availability with an arrow beside each, the sentence Reserve a book uses the behaviour of Check availability, Cancel and Apply -->
 
 ### Components
 
@@ -2713,8 +2735,9 @@ order. No relationship was created, and **Close**, Enter or Escape takes you bac
 
 <!-- picture: workspace-include-cycle light | The dialog This would create an include cycle over the diagram: Check availability → Reserve a book, the sentence that Reserve a book already includes Check availability, No relationship was created, and Close -->
 
-To move an end, select the line with the **Select** tool and drag the end's handle onto another use case. The include
-keeps its description and its look, and its line loses its bends. Where the move would close a circle, the same dialog
+To move an end, select the line with the **Select** tool and drag the end's handle onto another use case, or pick
+another one in [Properties](#properties-of-an-include). The include keeps its description and its look, and its line
+loses its bends. Where the move would close a circle, the same dialog
 says that the relationship was not changed. Where the one includes the other already, the canvas says so and the line
 stays.
 

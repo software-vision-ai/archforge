@@ -857,6 +857,7 @@ str		Relationship kinds	Tipos de relação
 str		Shared	Partilhada
 str		Drag a line end onto another class.	Arraste uma ponta da linha para outra classe.
 str		Drag a line end onto another actor or use case.	Arraste uma ponta da linha para outro ator ou caso de uso.
+str		Drag a line end onto another use case.	Arraste uma ponta da linha para outro caso de uso.
 str		Drag a line end onto another class or package.	Arraste uma ponta da linha para outra classe ou outro pacote.
 str		Drag the class end onto another class, the interface end onto another interface.	Arraste a ponta da classe para outra classe e a ponta da interface para outra interface.
 str		End at {class}	Ponta em {class}
@@ -1128,6 +1129,16 @@ str		It is a composition: {whole} is the whole, {part} its part.	É uma composi�
 str		Remove direction	Remover direção
 str		Remove aggregation	Remover agregação
 str		Remove composition	Remover composição
+str		Including use case	Caso de uso que inclui
+str		Included use case	Caso de uso incluído
+str		{including} uses the behaviour of {included}.	{including} usa o comportamento de {included}.
+str		After Apply, {including} uses the behaviour of {included}.	Depois de Aplicar, {including} usa o comportamento de {included}.
+str		includes it already	já o inclui
+str		included already	já incluído
+str		would create a cycle	criaria um ciclo
+str		Pick another use case first	Escolha primeiro outro caso de uso
+str		The including use case you picked was removed in the meantime.	O caso de uso escolhido como o que inclui foi entretanto removido.
+str		The included use case you picked was removed in the meantime.	O caso de uso escolhido como incluído foi entretanto removido.
 str		Associations · {n}	Associações · {n}
 str		This actor takes part in no use case yet.	Este ator ainda não participa em nenhum caso de uso.
 str		No actor takes part in this use case yet.	Ainda nenhum ator participa neste caso de uso.

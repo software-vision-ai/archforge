@@ -857,6 +857,7 @@ str		Relationship kinds	Types de relation
 str		Shared	Partagée
 str		Drag a line end onto another class.	Faites glisser une extrémité de la ligne sur une autre classe.
 str		Drag a line end onto another actor or use case.	Faites glisser une extrémité de la ligne sur un autre acteur ou cas d’utilisation.
+str		Drag a line end onto another use case.	Faites glisser une extrémité de la ligne sur un autre cas d’utilisation.
 str		Drag a line end onto another class or package.	Faites glisser une extrémité de la ligne sur une autre classe ou un autre paquetage.
 str		Drag the class end onto another class, the interface end onto another interface.	Faites glisser l’extrémité de la classe sur une autre classe, et celle de l’interface sur une autre interface.
 str		End at {class}	Extrémité sur {class}
@@ -1128,6 +1129,16 @@ str		It is a composition: {whole} is the whole, {part} its part.	C’est une com
 str		Remove direction	Retirer la direction
 str		Remove aggregation	Retirer l’agrégation
 str		Remove composition	Retirer la composition
+str		Including use case	Cas d’utilisation qui inclut
+str		Included use case	Cas d’utilisation inclus
+str		{including} uses the behaviour of {included}.	{including} utilise le comportement de {included}.
+str		After Apply, {including} uses the behaviour of {included}.	Après Appliquer, {including} utilise le comportement de {included}.
+str		includes it already	l’inclut déjà
+str		included already	déjà inclus
+str		would create a cycle	créerait un cycle
+str		Pick another use case first	Choisissez d’abord un autre cas d’utilisation
+str		The including use case you picked was removed in the meantime.	Le cas d’utilisation choisi comme celui qui inclut a été supprimé entre-temps.
+str		The included use case you picked was removed in the meantime.	Le cas d’utilisation choisi comme inclus a été supprimé entre-temps.
 str		Associations · {n}	Associations · {n}
 str		This actor takes part in no use case yet.	Cet acteur ne participe encore à aucun cas d’utilisation.
 str		No actor takes part in this use case yet.	Aucun acteur ne participe encore à ce cas d’utilisation.

@@ -12,6 +12,7 @@ mod uml_figures;
 mod uml_findings;
 mod uml_imports;
 mod uml_include_cycle;
+mod uml_inclusion;
 mod uml_inline;
 mod uml_link_draw;
 mod uml_links;

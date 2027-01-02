@@ -1288,6 +1288,7 @@ impl NotationUi for UmlUi {
             c if c == archforge_uml::ACTOR => Some(crate::uml_actors::detail(store, o)),
             c if c == archforge_uml::COMPONENT => Some(crate::uml_components::detail(store, o)),
             c if c == archforge_uml::USE_CASE => Some(crate::uml_use_cases::detail(store, o)),
+            c if c == archforge_uml::INCLUDE => crate::uml_inclusion::detail(store, o),
             _ => crate::uml_participation::detail(store, o),
         }
     }
@@ -1359,7 +1360,7 @@ impl NotationUi for UmlUi {
             Some(c) if c == archforge_uml::PROFILE => return crate::uml_profiles::profile_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::STEREOTYPE => return crate::uml_profiles::stereotype_body(cx, ui, p, r, y, subject),
             Some(c) if c == archforge_uml::TEMPLATE_BINDING => return crate::uml_bindings::body(cx, ui, p, r, y, subject),
-            Some(c) if archforge_uml::is_relationship(c) => {
+            Some(c) if archforge_uml::is_relationship(c) || c == archforge_uml::INCLUDE => {
                 return relationship_body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),

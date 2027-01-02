@@ -158,7 +158,7 @@ fn not_included(cx: &CtxRef, problem: &inclusions::Problem, [including, included
     })
 }
 
-fn inclusion_refused(cx: &CtxRef, problem: &inclusions::Problem, [including, included]: [Obj; 2]) -> Option<String> {
+pub(crate) fn inclusion_refused(cx: &CtxRef, problem: &inclusions::Problem, [including, included]: [Obj; 2]) -> Option<String> {
     let store = cx.session.as_ref()?.doc();
     let words = said(cx.notation_uis, &problem.reason(store, including, included));
     Some(words.unwrap_or_else(|| problem.why(store, including, included)))
@@ -170,7 +170,7 @@ pub struct Asked {
     choice: Choice,
 }
 
-fn inclusion_problem(cx: &CtxRef, kept: Kept, except: Option<Obj>, onto: Obj) -> Option<inclusions::Problem> {
+pub(crate) fn inclusion_problem(cx: &CtxRef, kept: Kept, except: Option<Obj>, onto: Obj) -> Option<inclusions::Problem> {
     let session = cx.session.as_ref()?;
     let store = session.doc();
     let of = ((session.history(), store.changes()), kept, except);

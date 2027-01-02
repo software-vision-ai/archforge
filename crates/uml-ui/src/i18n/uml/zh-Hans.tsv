@@ -857,6 +857,7 @@ str		Relationship kinds	关系类型
 str		Shared	共享
 str		Drag a line end onto another class.	将线的一端拖到另一个类上。
 str		Drag a line end onto another actor or use case.	将线的一端拖到另一个参与者或用例上。
+str		Drag a line end onto another use case.	将线的一端拖到另一个用例上。
 str		Drag a line end onto another class or package.	将线的一端拖到另一个类或包上。
 str		Drag the class end onto another class, the interface end onto another interface.	将类一端拖到另一个类上，将接口一端拖到另一个接口上。
 str		End at {class}	{class} 端
@@ -1128,6 +1129,16 @@ str		It is a composition: {whole} is the whole, {part} its part.	它是组合：
 str		Remove direction	移除方向
 str		Remove aggregation	移除聚合
 str		Remove composition	移除组合
+str		Including use case	包含方用例
+str		Included use case	被包含用例
+str		{including} uses the behaviour of {included}.	{including} 使用 {included} 的行为。
+str		After Apply, {including} uses the behaviour of {included}.	应用后，{including} 使用 {included} 的行为。
+str		includes it already	已包含它
+str		included already	已被包含
+str		would create a cycle	会形成循环
+str		Pick another use case first	请先选择另一个用例
+str		The including use case you picked was removed in the meantime.	所选的包含方用例在此期间已被移除。
+str		The included use case you picked was removed in the meantime.	所选的被包含用例在此期间已被移除。
 str		Associations · {n}	关联 · {n}
 str		This actor takes part in no use case yet.	此参与者尚未参与任何用例。
 str		No actor takes part in this use case yet.	尚无参与者参与此用例。

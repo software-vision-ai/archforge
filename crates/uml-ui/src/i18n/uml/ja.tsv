@@ -857,6 +857,7 @@ str		Relationship kinds	関係の種類
 str		Shared	共有
 str		Drag a line end onto another class.	線の端を別のクラスへドラッグします。
 str		Drag a line end onto another actor or use case.	線の端を別のアクターまたはユースケースへドラッグします。
+str		Drag a line end onto another use case.	線の端を別のユースケースへドラッグします。
 str		Drag a line end onto another class or package.	線の端を別のクラスまたはパッケージへドラッグします。
 str		Drag the class end onto another class, the interface end onto another interface.	クラス側の端を別のクラスへ、インターフェース側の端を別のインターフェースへドラッグします。
 str		End at {class}	{class} 側の端
@@ -1128,6 +1129,16 @@ str		It is a composition: {whole} is the whole, {part} its part.	コンポジシ
 str		Remove direction	方向を削除
 str		Remove aggregation	集約を削除
 str		Remove composition	コンポジションを削除
+str		Including use case	包含する側のユースケース
+str		Included use case	包含される側のユースケース
+str		{including} uses the behaviour of {included}.	{including} は {included} の振る舞いを利用します。
+str		After Apply, {including} uses the behaviour of {included}.	適用すると、{including} は {included} の振る舞いを利用します。
+str		includes it already	すでに包含している
+str		included already	包含済み
+str		would create a cycle	循環になる
+str		Pick another use case first	先に別のユースケースを選んでください
+str		The including use case you picked was removed in the meantime.	包含する側として選んだユースケースはその間に削除されました。
+str		The included use case you picked was removed in the meantime.	包含される側として選んだユースケースはその間に削除されました。
 str		Associations · {n}	関連 · {n}
 str		This actor takes part in no use case yet.	このアクターが参加するユースケースはまだありません。
 str		No actor takes part in this use case yet.	このユースケースに参加するアクターはまだいません。

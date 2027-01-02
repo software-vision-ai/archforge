@@ -856,6 +856,7 @@ str		Relationship kinds	Relationship kinds
 str		Shared	Shared
 str		Drag a line end onto another class.	Drag a line end onto another class.
 str		Drag a line end onto another actor or use case.	Drag a line end onto another actor or use case.
+str		Drag a line end onto another use case.	Drag a line end onto another use case.
 str		Drag a line end onto another class or package.	Drag a line end onto another class or package.
 str		Drag the class end onto another class, the interface end onto another interface.	Drag the class end onto another class, the interface end onto another interface.
 str		End at {class}	End at {class}
@@ -1127,6 +1128,16 @@ str		It is a composition: {whole} is the whole, {part} its part.	It is a composi
 str		Remove direction	Remove direction
 str		Remove aggregation	Remove aggregation
 str		Remove composition	Remove composition
+str		Including use case	Including use case
+str		Included use case	Included use case
+str		{including} uses the behaviour of {included}.	{including} uses the behaviour of {included}.
+str		After Apply, {including} uses the behaviour of {included}.	After Apply, {including} uses the behaviour of {included}.
+str		includes it already	includes it already
+str		included already	included already
+str		would create a cycle	would create a cycle
+str		Pick another use case first	Pick another use case first
+str		The including use case you picked was removed in the meantime.	The including use case you picked was removed in the meantime.
+str		The included use case you picked was removed in the meantime.	The included use case you picked was removed in the meantime.
 str		Associations · {n}	Associations · {n}
 str		This actor takes part in no use case yet.	This actor takes part in no use case yet.
 str		No actor takes part in this use case yet.	No actor takes part in this use case yet.

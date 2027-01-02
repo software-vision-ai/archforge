@@ -61,7 +61,7 @@ pub(super) fn called(h: &Window, id: &str) -> String {
     said(h, id).unwrap_or_else(|| panic!("no {id} in {:?}", ids(h))).0
 }
 
-fn off(h: &Window, id: &str) -> bool {
+pub(super) fn off(h: &Window, id: &str) -> bool {
     said(h, id).unwrap_or_else(|| panic!("no {id}")).1
 }
 
@@ -69,7 +69,7 @@ pub(super) fn there(h: &Window, id: &str) -> bool {
     ids(h).iter().any(|i| i == id)
 }
 
-fn rows_of(h: &Window, select: &str) -> Vec<(String, String)> {
+pub(super) fn rows_of(h: &Window, select: &str) -> Vec<(String, String)> {
     use egui_kittest::kittest::NodeT as _;
     let items = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::MenuItem;
     let said: Vec<(egui::Rect, String)> =
@@ -79,7 +79,7 @@ fn rows_of(h: &Window, select: &str) -> Vec<(String, String)> {
     ids(h).into_iter().filter(row).map(|id| (id.clone(), at(&id).unwrap_or_else(|| panic!("{id} says nothing")))).collect()
 }
 
-fn listed(h: &mut Window, select: &str) -> Vec<String> {
+pub(super) fn listed(h: &mut Window, select: &str) -> Vec<String> {
     press(h, select);
     let rows = rows_of(h, select).into_iter().map(|(_, said)| said).collect();
     tap(h, Key::Escape);
@@ -99,7 +99,7 @@ fn ends(h: &Window, line: &str) -> [String; 2] {
     [of.actor, of.goal].map(|o| st.uuid(o).unwrap().to_string())
 }
 
-fn has_keyboard(h: &Window, id: &str) -> bool {
+pub(super) fn has_keyboard(h: &Window, id: &str) -> bool {
     h.ctx.memory(|m| m.has_focus(archforge_ui_egui::widgets::egui_id(id)))
 }
 
