@@ -1065,9 +1065,9 @@ package.
 - The System boundary tool (UC-37), with the packages `Services` and `Shop`, a class `Kiosk` in each, a component
   `Kiosk desk` in `Shop`, a use case diagram `Lending` of `Services` and a structure diagram `Classes`:
   - Click `workspace.tools.system-boundary-kinds`: the three rows `workspace.system-boundary.existing`, `.new-class` and
-    `.new-component`, the first one ticked. Down and Enter take New class: the tool has its icon, and `ui.inspect` names
-    it "System boundary: New class". Open `Classes`, whose tools are as before, and come back: the choice is kept. Choose
-    each from `strip.menu.model` too.
+    `.new-component`, the first one ticked. Down and Enter take New class: the tool has its icon, and the pointer on
+    it shows "System boundary: New class". Open `Classes`, whose tools are as before, and come back: the choice is kept.
+    Choose each from `strip.menu.model` too.
   - Existing system and a click on the canvas: `workspace.choose-system.search` has the keyboard, and the rows
     `workspace.choose-system.row.<n>` give both `Kiosk`, each with its path, and `Kiosk desk` with Component. Type
     `SHOP kio`: two rows; `zzz`: "No class or component matches." Empty it, Down and Enter: that system stands at the click,
