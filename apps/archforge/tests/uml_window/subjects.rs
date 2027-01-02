@@ -338,6 +338,10 @@ fn a_subject_that_diagrams_draw_the_goal_in_stays_and_the_dialog_leads_to_each()
             for (nth, which) in [2, 0, 1].into_iter().enumerate() {
                 let at = format!("{at}: {}", ROWS[nth]);
                 let Drawn { mut h, made, goal, diagrams, figures } = drawn(theme, SIZE);
+                shown(&mut h, &diagrams[which], &goal);
+                h.state_mut().canvas.pan = vec2(4000.0, 4000.0);
+                h.run();
+                shown(&mut h, &diagrams[3], &goal);
                 let (rows, label) = (rows_now(&h), undo_label(&h));
                 let button = remove(&made["Desk"]);
                 focus(&mut h, &button);
