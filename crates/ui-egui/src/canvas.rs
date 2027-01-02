@@ -1757,7 +1757,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let resp = control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live).on_hover_text(hint.as_str());
         widgets::say_on(&resp, active);
         if widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref()).clicked() {
-            let entered = active && ui.input(|i| crate::actions::fresh_press(i, egui::Key::Enter));
+            let entered = active && !shell.panels.open_this_frame() && ui.input(|i| crate::actions::fresh_press(i, egui::Key::Enter));
             let taken = kind.zip(drawn_diagram(shell)).is_some_and(|(k, d)| entered && shell.cx(|cx| k.tool_entered(cx, d)));
             if taken {
                 ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));

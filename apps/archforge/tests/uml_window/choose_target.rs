@@ -1,4 +1,4 @@
-use super::actor_figures::{Window, added_goal, id, notice, open, place, redo, selected, undo_label, with_japanese_and_chinese};
+use super::actor_figures::{RENAME, Window, added_goal, id, notice, open, place, redo, retype, selected, undo_label, with_japanese_and_chinese};
 use super::actor_properties::{ENDS_AS_IT_WAS, begin_hold, end_hold, focus, outlined};
 use super::actors::{agent, row};
 use super::choose_system::reached_in;
@@ -7,7 +7,7 @@ use super::include_drawing::{a_thousand, include, take_include};
 use super::include_lines::{included, includes, reserving};
 use super::new_actor::{as_before, rows_under, value};
 use super::new_diagram::keyboard;
-use super::participation_lines::{LONG, Lending, arm, edges, text};
+use super::participation_lines::{KINDS, LONG, Lending, arm, edges, text};
 use super::participation_properties::{called, has_keyboard, off, there};
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, doc, run, select, slowest, tap, typed, undo, with_store};
@@ -462,16 +462,17 @@ fn nothing_behind_the_dialog_is_reached() {
     });
 }
 
+fn held(h: &mut Window, pressed: bool) {
+    h.event(Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+}
+
 #[test]
 fn a_key_held_down_takes_the_tool_and_goes_no_further() {
     let Lending { mut h, made, .. } = reserving(ThemeKind::Light, SIZE);
     take_include(&mut h);
     select(&mut h, &[&made["Reserve a book"]]);
     focus(&mut h, TOOL);
-    let held = |h: &mut Window, pressed: bool| {
-        h.event(Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
-        h.run_steps(2);
-    };
     (0..8).for_each(|_| held(&mut h, true));
     assert_eq!((h.state().canvas.tool, is_open(&h)), (IN_HAND, false), "held down, it takes the tool");
     held(&mut h, false);
@@ -521,6 +522,113 @@ fn only_include_in_hand_with_one_goal_of_the_diagram_opens_the_dialog() {
         press(&mut h, TOOL);
         press(&mut h, TOOL);
         assert!(!is_open(&h) && h.state().canvas.tool == IN_HAND, "{theme:?}: a click on the tool in hand leaves it there");
+    });
+}
+
+fn name_of(h: &Window, element: &str) -> String {
+    archforge_core::name_of(doc(h), doc(h).by_uuid(id(element)).unwrap())
+}
+
+#[test]
+fn the_enter_that_keeps_a_name_opens_nothing_and_the_next_one_opens_the_dialog() {
+    const NEW: &str = "Reserve an e-book";
+    in_both_appearances(|theme| {
+        for (names, kept) in [(&[Some(NEW)][..], NEW), (&[None], "Reserve a book"), (&[Some(""), Some(NEW)], NEW)] {
+            let at = format!("{theme:?}, {names:?}");
+            let Lending { mut h, made, .. } = reserving(theme, SIZE);
+            ready(&mut h, &made["Reserve a book"]);
+            tap(&mut h, Key::F2);
+            for name in names {
+                assert!(there(&h, RENAME), "{at}");
+                name.iter().for_each(|name| retype(&mut h, name));
+                (0..4).for_each(|_| held(&mut h, true));
+                held(&mut h, false);
+                assert_eq!((is_open(&h), h.state().canvas.tool), (false, IN_HAND), "{at}: the Enter that ends {name:?}");
+            }
+            assert_eq!((there(&h, RENAME), name_of(&h, &made["Reserve a book"]).as_str()), (false, kept), "{at}");
+            tap(&mut h, Key::Enter);
+            assert!(is_open(&h) && painted_has(&h, &format!("From {kept}")), "{at}: the next one opens the dialog");
+        }
+    });
+}
+
+#[test]
+fn escape_gives_a_name_and_the_tool_up_and_opens_nothing() {
+    in_both_appearances(|theme| {
+        let Lending { mut h, made, .. } = reserving(theme, SIZE);
+        ready(&mut h, &made["Reserve a book"]);
+        tap(&mut h, Key::F2);
+        retype(&mut h, "Reserve an e-book");
+        tap(&mut h, Key::Escape);
+        assert_eq!((there(&h, RENAME), name_of(&h, &made["Reserve a book"]).as_str()), (false, "Reserve a book"), "{theme:?}");
+        assert_eq!((is_open(&h), h.state().canvas.tool), (false, Tool::Select), "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert!(!is_open(&h), "{theme:?}: nothing is in hand");
+        arm(&mut h);
+        tap(&mut h, Key::Enter);
+        assert!(is_open(&h), "{theme:?}");
+    });
+}
+
+#[test]
+fn the_enter_that_keeps_the_name_of_a_boundary_opens_nothing_for_a_goal_an_agent_selects() {
+    in_both_appearances(|theme| {
+        let Lending { mut h, made, d, .. } = reserving(theme, SIZE);
+        place(&mut h, &d, &made["Desk"], 60, 500);
+        ready(&mut h, &made["Desk"]);
+        tap(&mut h, Key::F2);
+        retype(&mut h, "Counter");
+        select(&mut h, &[&made["Reserve a book"]]);
+        assert!(there(&h, RENAME), "{theme:?}: still being typed");
+        tap(&mut h, Key::Enter);
+        assert_eq!((is_open(&h), there(&h, RENAME), name_of(&h, &made["Desk"]).as_str()), (false, false, "Counter"), "{theme:?}");
+        tap(&mut h, Key::Enter);
+        assert!(is_open(&h), "{theme:?}");
+    });
+}
+
+#[test]
+fn the_enter_that_ends_a_field_beside_the_canvas_opens_nothing() {
+    use archforge_shell_api::state::Explorer;
+    let fields = [
+        (Explorer::Models, "workspace.explorer.filter"),
+        (Explorer::Diagrams, "workspace.diagrams.filter"),
+        (Explorer::Models, "workspace.properties.name"),
+        (Explorer::Models, "workspace.header.search"),
+    ];
+    in_both_appearances(|theme| {
+        for (explorer, field) in fields {
+            let Lending { mut h, made, .. } = reserving(theme, SIZE);
+            h.state_mut().state.show_explorer(explorer);
+            ready(&mut h, &made["Reserve a book"]);
+            press(&mut h, field);
+            typed(&mut h, "R");
+            tap(&mut h, Key::Enter);
+            let now = (is_open(&h), keyboard(&h), h.state().canvas.tool, selected(&h).len());
+            assert_eq!(now, (false, None, IN_HAND, 1), "{theme:?}, {field}");
+        }
+    });
+}
+
+#[test]
+fn enter_opens_nothing_while_the_menu_of_kinds_is_open() {
+    const ROW: &str = "workspace.relate.include";
+    in_both_appearances(|theme| {
+        for from in [None, Some(TOOL)] {
+            let at = format!("{theme:?}, from {from:?}");
+            let Lending { mut h, made, .. } = reserving(theme, SIZE);
+            ready(&mut h, &made["Reserve a book"]);
+            press(&mut h, KINDS);
+            from.into_iter().for_each(|button| focus(&mut h, button));
+            for _ in 0..2 {
+                tap(&mut h, Key::Enter);
+                assert_eq!((is_open(&h), there(&h, ROW), h.state().canvas.tool), (false, true, IN_HAND), "{at}");
+            }
+            press(&mut h, ROW);
+            assert!(!is_open(&h) && !there(&h, ROW), "{at}: a pick closes the menu");
+            tap(&mut h, Key::Enter);
+            assert!(is_open(&h), "{at}: and the next Enter opens the dialog");
+        }
     });
 }
 

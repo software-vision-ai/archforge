@@ -1844,6 +1844,9 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
             return;
         }
     }
+    if !shell.panels.keys_free(ui) {
+        ui.input_mut(|i| crate::actions::take_plain(i, egui::Key::Enter));
+    }
     if delete && here {
         crate::explorer::leaves_its_diagram(shell);
     }

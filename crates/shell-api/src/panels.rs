@@ -342,6 +342,14 @@ impl State {
         self.menu_open() || (self.menu_at_start && !self.menu_out_of_sight)
     }
 
+    pub fn open_this_frame(&self) -> bool {
+        self.menu_open_this_frame() || self.open_elsewhere
+    }
+
+    pub fn keys_free(&self, ui: &egui::Ui) -> bool {
+        !self.open_this_frame() && keys_at_start(ui).is_none()
+    }
+
     pub fn draws_menu(&mut self) {
         self.menu_drawn = true;
     }

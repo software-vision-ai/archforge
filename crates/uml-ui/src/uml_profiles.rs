@@ -841,12 +841,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
 }
 
 fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
-    let pressed = ui.input(|i| {
-        let enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none());
-        i.events.iter().any(enter)
-    });
-    let open = cx.panels.menu_open_this_frame() || cx.panels.open_elsewhere;
-    pressed && !open && archforge_shell_api::panels::keys_at_start(ui).is_none()
+    ui.input(|i| archforge_shell_api::actions::fresh_press(i, egui::Key::Enter)) && cx.panels.keys_free(ui)
 }
 
 fn set_extends(cx: &mut Ctx, s: Uuid, names: &[String], dropped: Option<&str>) {
