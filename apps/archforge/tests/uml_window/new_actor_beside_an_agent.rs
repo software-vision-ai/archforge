@@ -435,6 +435,7 @@ impl Walk {
     }
 
     fn person(&mut self) {
+        a_while_later(&mut self.h);
         match &self.form {
             None => self.opens_the_form(),
             Some(Form { list: Some(_), .. }) => self.in_the_list(),

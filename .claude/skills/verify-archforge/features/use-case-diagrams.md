@@ -382,7 +382,8 @@ that own use cases and offer them.
   the refusals, the keys, the list, an agent beside it and a model that takes another's place holds here too. A name that
   any classifier of the package has is refused, with the hint to choose Existing system where this diagram may show what
   has it. Create makes the element and its boundary in one undo step. Escape, a click beside Choose a system, Cancel,
-  another tool and another diagram make nothing; a click beside the form does nothing at all. While the project is busy
+  another tool and another diagram make nothing; a click beside the form does nothing at all. The second click of a
+  double click does nothing in a dialog that its first click opened, and nothing behind one that it closed. While the project is busy
   nothing is picked and the dialog says why. After a switch to another branch or a Restore the dialog stays with the text
   and lists what is there. When the diagram is gone, by an agent or with the switch, it closes and the canvas says so.
 
@@ -1029,6 +1030,10 @@ package.
     attribute, and drag its row onto `Classes`: a card with the attribute. The same with New component.
   - Escape, `workspace.new-class.cancel`, a click beside the dialog, another tool and another diagram's tab: no element,
     no node, and `undo` as before.
+  - Double click the canvas with Existing system where a row is going to lie, and once more beside the dialog's place: it
+    opens and waits, and nothing is placed. Double click a row, and Create in the form, with the pointer over a boundary
+    of the diagram: one boundary more, and no name is open behind the dialog. A double click on the boundary's name
+    opens it, and one in the field Name marks a word.
 
 ## Gotchas
 

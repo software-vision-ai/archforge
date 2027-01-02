@@ -500,6 +500,7 @@ fn what_is_handed_up_to_two_packages_of_one_name_is_not_said_as_if_to_one() {
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &ids));
         h.run();
         assert_eq!(question(&h), lines);
+        a_while_later(&mut h);
         press(&mut h, CONFIRM);
         assert_eq!(toast(&h), Some(after.as_str()));
         undo(&mut h);

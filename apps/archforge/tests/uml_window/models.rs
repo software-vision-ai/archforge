@@ -424,6 +424,7 @@ fn a_nested_package_s_removal_counts_the_diagrams_it_hands_up_and_the_relationsh
             archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [billing] })).unwrap();
             h.run();
             archforge_ui_egui::explorer::remove_selection(h.state_mut());
+            a_while_later(h);
             h.run();
         };
         let toast = |h: &Harness<'static, Shell>| h.state().canvas.toast.as_ref().map(|t| (t.text.clone(), t.undo_label.is_some()));

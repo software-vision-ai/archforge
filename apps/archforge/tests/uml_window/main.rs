@@ -2,7 +2,7 @@
 
 use egui_kittest::Harness;
 
-use archforge_ui_egui::testing::{click, ids};
+use archforge_ui_egui::testing::{a_while_later, click, ids};
 use archforge_ui_egui::theme::ThemeKind;
 use archforge_ui_egui::{Picked, Services, Shell};
 use archforge_uml_ui::snapshot::{
@@ -27,6 +27,7 @@ mod choose_system;
 mod components;
 mod context_removed;
 mod diagrams_list;
+mod double_clicks;
 mod edit_menu;
 mod edits_in_properties;
 mod effective;

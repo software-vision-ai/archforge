@@ -255,6 +255,7 @@ pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
         }
     });
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
+    crate::dialog::drawn(ui.ctx(), id);
     catch(ui, window, id)
 }
 
