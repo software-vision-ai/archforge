@@ -60,11 +60,13 @@ suggested or typed, and its owner, chosen or gone, are followed in the model on 
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one
 cannot own it, folds each name once for what is typed, and is the one list that a use case's Owner, the dialog Move, an
-actor's Owner, a component's Owner and an object's Package open too; Properties of an association of an actor and a use case,
-`uml_participation`: the two selects, opened by the same list, each with the button that
+actor's Owner, a component's Owner and an object's Package open too; Properties of a relationship between two roles,
+`uml_roles`: a select for each role, opened by the same list, each with the button that
 goes to its element, what the two do in a sentence or why the pair is refused, Cancel and Apply over a `Pick` that
-holds the ends picked and sends only those, brought into view after each pick, and that an end of the line can be dragged too; the direction or the aggregation that a file gives it, in words with the
-button that removes it; and `uml_participation::section`, the one section Associations of an actor's and a use case's
+holds the ends picked and sends only those, brought into view after each pick, and that an end of the line can be dragged too. A `Kind`
+tells it the roles, the candidates with their reasons, the sentence and the ids, and draws what is its own above and below: `uml_participation`,
+an association of an actor and a use case, draws its name and the direction or the aggregation that a file gives it, in words with the
+button that removes it; `uml_related::section`, the one section Associations of an actor's and a use case's
 Properties; its Relationship tool, which is the structure
 diagram's in `uml_relate` with what a diagram offers, and the kind chosen on it, said once in `uml_relate::On`: here
 Association, drawn between an actor and a use case, and Include, from a use case to the one it includes (AR-978).

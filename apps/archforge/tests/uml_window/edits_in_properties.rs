@@ -248,7 +248,7 @@ impl Open {
         let unwritten = |e: &&uml_relate::EndsEdit| e.role != e.written_role || e.multiplicity != e.written || e.modifiers != e.written_modifiers;
         let ends = uml.ends.as_ref().filter(unwritten).map(|e| (e.association, &e.role, &e.multiplicity, &e.modifiers));
         let cards = (&uml.member, &uml.constraint, &uml.qualifier, &uml.template, &uml.profile_edit, &uml.nary_end, &uml.nary_remove);
-        format!("{name:?} {cards:?} {:?}", (&uml.slots, &uml.object_value, &uml.stereotypes.value, ends, &uml.participation, &uml.binding))
+        format!("{name:?} {cards:?} {:?}", (&uml.slots, &uml.object_value, &uml.stereotypes.value, ends, &uml.role_pick, &uml.binding))
     }
 
     fn refused(&mut self) -> bool {

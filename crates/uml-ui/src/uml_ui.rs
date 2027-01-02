@@ -1647,9 +1647,9 @@ const CREATED: &[archforge_mof::ClassId] = &[
 ];
 
 fn relationship_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, subject: &Subject) {
-    let of = cx.session.as_ref().zip(subject.obj).and_then(|(s, o)| archforge_uml::participations::of(s.doc(), o));
-    match of {
-        Some(_) => crate::uml_participation::body(cx, ui, p, r, y, subject),
+    let kind = cx.session.as_ref().zip(subject.obj).and_then(|(s, o)| crate::uml_roles::kind_of(s.doc(), o));
+    match kind {
+        Some(kind) => crate::uml_roles::body(cx, ui, p, r, y, subject, kind),
         None => crate::uml_relate::body(cx, ui, p, r, y, subject),
     }
 }
