@@ -546,6 +546,7 @@ pub(super) fn asked(h: &mut Harness<'static, Shell>, element: &str, node: Option
         archforge_ui_egui::explorer::remove_selection(h.state_mut());
         h.run();
     }
+    a_while_later(h);
     let asked = h.state().explorer.delete.clone()?;
     let shown = painted(h);
     assert!(asked.consequences.iter().all(|line| shown.contains(line)), "{:?} in {shown:?}", asked.consequences);

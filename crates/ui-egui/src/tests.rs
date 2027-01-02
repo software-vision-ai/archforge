@@ -1,6 +1,6 @@
 use egui_kittest::Harness;
 
-use crate::testing::{click, ids};
+use crate::testing::{a_while_later, click, ids};
 use crate::theme::ThemeKind;
 use crate::{Picked, Services, Shell, UiState};
 pub(crate) static SCREENS: archforge_shell_api::screens::ScreensRegistry =
@@ -7164,6 +7164,7 @@ fn enter_on_new_diagrams_focused_cancel_cancels_and_on_a_card_goes_on() {
     assert!(h.state().diagrams.new.is_none(), "Cancel took Enter");
     assert_eq!(h.state().session.as_ref().unwrap().doc().alive().count(), before, "nothing made");
     let at = rect_of(&h, "workspace.tabs.add").center();
+    a_while_later(&mut h);
     click(&mut h, at);
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(crate::diagrams::Step::Type));

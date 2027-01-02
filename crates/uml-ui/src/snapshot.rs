@@ -12,6 +12,10 @@ pub mod uml_classifier {
     pub use crate::uml_classifier::{Classifier, KINDS, TOOL};
 }
 
+pub mod uml_system {
+    pub use crate::uml_system::{KINDS, System, TOOL};
+}
+
 pub mod uml_panel {
     pub use crate::uml_panel::{
         CLASS_VISIBILITY_ID, DEFAULT_DIAGRAM_ID, FINAL_ID, LEAF_ID, MEMBER_LEAF_ID, MemberEdit, MemberKind, PACKAGE_VISIBILITY_ID, TypeChoices,

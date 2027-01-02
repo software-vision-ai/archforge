@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use egui::{Event, Key, RawInput, Rect, Sense, Stroke, StrokeKind, Vec2, vec2};
+use egui::{Event, Key, PointerButton, Pos2, RawInput, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
 
 use crate::ux::{self, Palette, types};
 use crate::widgets;
@@ -103,8 +103,79 @@ fn once(events: &mut Vec<Event>, counted: &HashSet<Key>, mut down: HashSet<Key>)
     });
 }
 
+#[derive(Default)]
+struct DoubleClicks {
+    drawn: Vec<egui::Id>,
+    there: Vec<egui::Id>,
+    last: Option<(f64, Pos2)>,
+    spent: bool,
+    dropped: Option<PointerButton>,
+    waiting: Vec<Event>,
+}
+
+impl DoubleClicks {
+    fn taken(&mut self, e: &Event, now: f64, by: &egui::InputOptions) -> bool {
+        let Event::PointerButton { pos, button, pressed, .. } = e else { return false };
+        if *pressed {
+            let goes_on = self.last.is_some_and(|(at, from)| now - at < by.max_double_click_delay && from.distance(*pos) < by.max_click_dist);
+            self.last = self.last.filter(|_| goes_on);
+            self.spent &= goes_on;
+            self.dropped = self.spent.then_some(*button);
+            return self.spent;
+        }
+        let dropped = self.dropped.take_if(|of| of == button).is_some();
+        if dropped {
+            self.last = Some((now, *pos));
+        }
+        dropped
+    }
+}
+
+impl egui::Plugin for DoubleClicks {
+    fn debug_name(&self) -> &'static str {
+        "archforge.double-clicks"
+    }
+
+    fn input_hook(&mut self, ctx: &egui::Context, input: &mut RawInput) {
+        let now = input.time.unwrap_or_else(|| ctx.input(|i| i.time) + f64::from(input.predicted_dt));
+        let by = ctx.options(|o| o.input_options);
+        let mut events = std::mem::take(&mut self.waiting);
+        events.append(&mut input.events);
+        let clicked = events.iter().position(|e| matches!(e, Event::PointerButton { pressed: false, .. }));
+        let again = clicked.and_then(|from| {
+            let pressed = |e: &Event| matches!(e, Event::PointerButton { pressed: true, .. });
+            Some(from + events.get(from..)?.iter().position(pressed)?)
+        });
+        if let Some(again) = again {
+            self.waiting = events.split_off(again);
+            ctx.request_repaint();
+        }
+        events.retain(|e| !self.taken(e, now, &by));
+        input.events = events;
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut Ui) {
+        let released = |e: &Event| if let Event::PointerButton { pos, pressed: false, .. } = e { Some(*pos) } else { None };
+        let click = ui.input(|i| i.events.iter().rev().find_map(released).filter(|_| i.pointer.any_click()).map(|at| (i.time, at)));
+        self.last = click.or(self.last);
+    }
+
+    fn on_end_pass(&mut self, _: &mut Ui) {
+        let drawn = std::mem::take(&mut self.drawn);
+        self.spent |= drawn != self.there;
+        self.there = drawn;
+    }
+}
+
+pub fn drawn(ctx: &egui::Context, id: egui::Id) {
+    if let Some(clicks) = ctx.plugin_opt::<DoubleClicks>() {
+        clicks.lock().drawn.push(id);
+    }
+}
+
 pub fn install(ctx: &egui::Context) {
     ctx.add_plugin(OneByOne::default());
+    ctx.add_plugin(DoubleClicks::default());
 }
 
 pub fn one_at_a_time(ctx: &egui::Context, field: Option<egui::Id>) {

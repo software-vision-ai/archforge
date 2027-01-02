@@ -623,10 +623,27 @@ str		Choose a package	Escolher um pacote
 str		{name} was removed. Choose another package.	{name} foi removido. Escolha outro pacote.
 str		The diagram was removed, so no actor was made.	O diagrama foi removido, por isso não foi criado nenhum ator.
 str		Add use case	Adicionar caso de uso
+str		Add component	Adicionar componente
 str		New use case	Novo caso de uso
 str		Choose an owner	Escolher um proprietário
 str		{name} was removed. Choose another owner.	{name} foi removido. Escolha outro proprietário.
 str		The diagram was removed, so no use case was made.	O diagrama foi removido, por isso não foi criado nenhum caso de uso.
+str		System boundary	Limite do sistema
+str		System boundary: {choice}	Limite do sistema: {choice}
+str		System boundary choices	Opções de limite do sistema
+str		Existing system	Sistema existente
+str		New class	Nova classe
+str		New component	Novo componente
+str		Choose a system	Escolher um sistema
+str		Select a class or component from Models.	Escolha uma classe ou um componente de Modelos.
+str		Find a system	Procurar um sistema
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	O modelo ainda não tem nenhuma classe nem nenhum componente. Escolha Nova classe ou Novo componente no menu de Limite do sistema.
+str		No class or component matches. Type another name or package.	Nenhuma classe nem nenhum componente corresponde. Escreva outro nome ou outro pacote.
+str		Create a system and place its boundary.	Crie um sistema e coloque o seu limite.
+str		Choose Existing system to place it.	Escolha Sistema existente para colocar este elemento.
+str		The diagram was removed, so no class was made.	O diagrama foi removido, por isso não foi criada nenhuma classe.
+str		The diagram was removed, so no component was made.	O diagrama foi removido, por isso não foi criado nenhum componente.
+str		The diagram was removed, so no system was placed.	O diagrama foi removido, por isso não foi colocado nenhum sistema.
 str		Parent package	Pacote superior
 str		Default diagram of {package}: {diagram}	Diagrama predefinido de {package}: {diagram}
 str		Choose…	Escolher…
@@ -1399,6 +1416,9 @@ str	access	model.object	X
 str	access	model.object-link	W
 str	access	model.actor	A
 str	access	model.use-case	C
+str	access	model.system-boundary.existing	E
+str	access	model.system-boundary.new-class	V
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	S
 str	access	model.relate.directed	O
 str	access	model.relate.aggregation	A

@@ -391,6 +391,7 @@ impl Walk {
 
     fn does(&mut self, act: &Act) {
         self.did.0.push(format!("person: {act:?}"));
+        a_while_later(&mut self.h);
         match act {
             Act::Press(id) => press(&mut self.h, id),
             Act::Key(pressed, modifiers) => key(&mut self.h, *pressed, *modifiers),

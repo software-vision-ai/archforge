@@ -9028,6 +9028,7 @@ fn the_delete_dialog_counts_a_diagram_with_an_association_class_s_line_alone_and
         let asked = r.h.state().explorer.delete.clone().expect("the dialog asks for the association class");
         assert_eq!((asked.ids, asked.diagrams), (vec![archforge_mof::Uuid::parse(&ac).unwrap()], 2));
         let at = rect_of(&r.h, "workspace.explorer.delete.cancel").center();
+        a_while_later(&mut r.h);
         click(&mut r.h, at);
         select(&mut r);
         key(&mut r.h, egui::Key::Delete, egui::Modifiers::NONE);

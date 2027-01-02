@@ -53,9 +53,16 @@ of the curve, so that a press beside it is the canvas's, AR-973; a class or a co
 rectangle with its keyword and its name on one line, cut at the rectangle's edge and whole on hover, without a `CardPart`, so that
 what stands in it and the lines over it are pressed first, an actor in several in the ink for the fill of the uppermost, as the
 words and the border of one without a fill of its own, and without any control of a class's card, as the use case diagram's kind
-draws no card controls and opens no member editor, AR-974; its Actor and Use case tools, whose click opens one form,
-`uml_new_element`, New actor (AR-972) or New use case (AR-973), what differs between the two in one `Kind` each: the words,
-the ids, the command and who may own one, a package for an actor, any package or classifier for a use case. The form's name,
+draws no card controls and opens no member editor, AR-974; its Actor, Use case and System boundary tools, whose click opens one form,
+`uml_new_element`, New actor (AR-972), New use case (AR-973), New class or New component (AR-974), what differs between them in one `Kind`
+each: the words, the ids, the command, who may own one, any package or classifier for a use case and a package for the others, and what a
+person can do instead where the name is taken. The System boundary tool, `uml_system`, makes what the menu of its chevron says, kept in
+`UmlState::system`; that menu and the classifier tool's are one, `uml_tool_menu`. Its first choice, Existing system, opens the dialog
+`uml_choose`, which lists elements of the model by their paths and picks one: whoever opens it implements `Choice`, its words, the
+elements it offers, when it is over and what a pick does, and hands it to `uml_choose::open`. What is reached in it is an element, whatever
+an agent adds or removes beside it, and no two rows with different paths read the same as far as a row has room: it tells `ux::cut_around`
+which parts tell a row from others and which names those have there. It reads the names anew when the model or the language changes, and
+builds what a row shows only for the rows in sight. The form's name,
 suggested or typed, and its owner, chosen or gone, are followed in the model on each frame, and Create makes the element and
 its figure in one undo step. Its list of owners, `uml_panel::OwnerList`, read anew when the model or the language
 changes, has rows that are each a path with a kind and an icon where the elements offered are of several kinds and with the reason where one

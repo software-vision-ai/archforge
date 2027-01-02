@@ -1,7 +1,10 @@
+mod cut;
 pub mod icons;
 mod raster;
 
 use egui::{Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
+
+pub use cut::cut_around;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Colour(Color32);

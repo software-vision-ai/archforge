@@ -623,10 +623,27 @@ str		Choose a package	Paket wählen
 str		{name} was removed. Choose another package.	{name} wurde entfernt. Wählen Sie ein anderes Paket.
 str		The diagram was removed, so no actor was made.	Das Diagramm wurde entfernt, daher wurde kein Akteur angelegt.
 str		Add use case	Anwendungsfall hinzufügen
+str		Add component	Komponente hinzufügen
 str		New use case	Neuer Anwendungsfall
 str		Choose an owner	Besitzer wählen
 str		{name} was removed. Choose another owner.	{name} wurde entfernt. Wählen Sie einen anderen Besitzer.
 str		The diagram was removed, so no use case was made.	Das Diagramm wurde entfernt, daher wurde kein Anwendungsfall angelegt.
+str		System boundary	Systemgrenze
+str		System boundary: {choice}	Systemgrenze: {choice}
+str		System boundary choices	Auswahl für Systemgrenze
+str		Existing system	Vorhandenes System
+str		New class	Neue Klasse
+str		New component	Neue Komponente
+str		Choose a system	System wählen
+str		Select a class or component from Models.	Wählen Sie eine Klasse oder Komponente aus Modelle.
+str		Find a system	System suchen
+str		The model has no class and no component yet. Choose New class or New component in the menu of System boundary.	Das Modell hat noch keine Klasse und keine Komponente. Wählen Sie Neue Klasse oder Neue Komponente im Menü von Systemgrenze.
+str		No class or component matches. Type another name or package.	Keine Klasse oder Komponente passt. Geben Sie einen anderen Namen oder ein anderes Paket ein.
+str		Create a system and place its boundary.	Legen Sie ein System an und platzieren Sie seine Grenze.
+str		Choose Existing system to place it.	Wählen Sie Vorhandenes System, um dieses Element zu platzieren.
+str		The diagram was removed, so no class was made.	Das Diagramm wurde entfernt, daher wurde keine Klasse angelegt.
+str		The diagram was removed, so no component was made.	Das Diagramm wurde entfernt, daher wurde keine Komponente angelegt.
+str		The diagram was removed, so no system was placed.	Das Diagramm wurde entfernt, daher wurde kein System platziert.
 str		Parent package	Übergeordnetes Paket
 str		Default diagram of {package}: {diagram}	Standarddiagramm von {package}: {diagram}
 str		Choose…	Auswählen…
@@ -1399,6 +1416,9 @@ str	access	model.object	J
 str	access	model.object-link	W
 str	access	model.actor	A
 str	access	model.use-case	W
+str	access	model.system-boundary.existing	S
+str	access	model.system-boundary.new-class	K
+str	access	model.system-boundary.new-component	M
 str	access	model.relate.association	O
 str	access	model.relate.directed	G
 str	access	model.relate.aggregation	A

@@ -726,6 +726,7 @@ fn tab_to(h: &mut Harness<'static, Shell>, id: &str) {
 type WayIn = (&'static str, fn(&mut Harness<'static, Shell>, &str));
 
 fn group_add(h: &mut Harness<'static, Shell>, kind: &str) -> String {
+    a_while_later(h);
     h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
     h.run();
     format!("workspace.diagrams.group.{kind}.add")

@@ -615,22 +615,8 @@ fn footer_lines(shell: &Shell, paint: &egui::Painter, p: &Palette, r: Rect) {
 }
 
 fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) {
-    let paint = ui.painter().clone();
-    paint.rect_filled(field, 8.0, p.page);
-    paint.rect_stroke(field, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-    ux::icon_mid(&paint, pos2(field.left() + 17.0, field.center().y), &icons::SEARCH, p.text_secondary);
-    widgets::record_visible(ui, &mut shell.registry, "workspace.diagrams.filter", "field", field);
-    let inner = crate::panels::field_inner(ui, field.with_min_x(field.left() + 22.0));
-    let edit = egui::TextEdit::singleline(&mut shell.diagrams.filter)
-        .id(widgets::egui_id("workspace.diagrams.filter"))
-        .frame(egui::Frame::NONE)
-        .margin(egui::Margin::ZERO)
-        .font(types::SMALL.font())
-        .text_color(p.text.into())
-        .hint_text(egui::RichText::new(tr("Filter diagrams…")).color(p.text_secondary).font(types::SMALL.font()))
-        .char_limit(MAX_NAME)
-        .desired_width(inner.width());
-    let _ = ui.put(inner, edit).accessible_name(tr("Filter diagrams…"));
+    let (hint, filter) = (tr("Filter diagrams…"), &mut shell.diagrams.filter);
+    crate::panels::filter_field_in(&mut shell.registry, ui, p, field, "workspace.diagrams.filter", &hint, filter, MAX_NAME);
 }
 
 pub(crate) fn add_id(kind: &str) -> String {

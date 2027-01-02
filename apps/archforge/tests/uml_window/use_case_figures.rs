@@ -369,7 +369,7 @@ fn a_reason_in_the_ellipse_reads_on_a_card_of_its_own() {
         let [tools, map] = [rect_of(&h, "workspace.tools.select"), rect_of(&h, "workspace.minimap")];
         let places = [
             ("in the middle", canvas.center(), false, 5.0),
-            ("at the lower edge", egui::pos2(canvas.left() + 200.0, canvas.bottom() - 30.0), true, 40.0),
+            ("at the lower edge", egui::pos2(canvas.left() + 120.0, canvas.bottom() - 30.0), true, 40.0),
             ("over the toolbar", egui::pos2(tools.left() + 100.0, tools.top() - 40.0), true, 5.0),
             ("over the minimap", egui::pos2(map.center().x, map.top() - 30.0), true, 5.0),
             ("at the right edge", egui::pos2(canvas.right() - 60.0, canvas.top() + 200.0), false, 5.0),

@@ -1,9 +1,12 @@
 use std::collections::{BTreeSet, HashSet};
 
+use archforge_diagram::Notation;
 use archforge_mof::{ClassId, Obj, Store, TypeRef};
 
 use crate::commands::{model, name_of, uuid_of, with_article};
-use crate::{ACTIVITY, ASSOCIATION_CLASS, CLASS, COMPONENT, INTERACTION, INTERFACE, MODEL, PACKAGE, STATE_MACHINE, TEMPLATE_PARAMETER, USE_CASE};
+use crate::{
+    ACTIVITY, ASSOCIATION_CLASS, CLASS, COMPONENT, INTERACTION, INTERFACE, MODEL, PACKAGE, STATE_MACHINE, TEMPLATE_PARAMETER, USE_CASE, UmlNotation,
+};
 
 pub const KINDS: [(ClassId, &str); 10] = [
     (PACKAGE, "package"),
@@ -90,6 +93,17 @@ pub fn all(store: &Store) -> Vec<Obj> {
         stack.extend(crate::order::in_models(store, o).into_iter().rev());
     }
     out
+}
+
+pub fn is_system(store: &Store, diagram: Obj, o: Obj) -> bool {
+    crate::figures::is_boundary(store, o, diagram) && UmlNotation.may_show(store, diagram, o)
+}
+
+pub fn systems(store: &Store, diagram: Obj) -> Vec<Obj> {
+    if !is_use_case_diagram(store, diagram) {
+        return Vec::new();
+    }
+    all(store).into_iter().filter(|o| crate::figures::boundary_word(store, *o).is_some()).collect()
 }
 
 pub fn nearest(store: &Store, o: Obj) -> Option<Obj> {

@@ -5,7 +5,7 @@ use egui_kittest::Harness;
 use archforge_er_ui::snapshot::{
     er_checks, er_connect, er_indexes, er_keys, er_kind, er_objects, er_place, er_relation, er_said, er_state, er_table, er_types, er_ui,
 };
-use archforge_ui_egui::testing::{click, ids};
+use archforge_ui_egui::testing::{a_while_later, click, ids};
 use archforge_ui_egui::theme::ThemeKind;
 use archforge_ui_egui::{Picked, Services, Shell};
 use archforge_uml_ui::snapshot::{
@@ -849,6 +849,7 @@ fn asked_diagrams(h: &mut Harness<'static, Shell>) -> (usize, Vec<String>) {
     let asked = h.state().explorer.delete.clone().expect("the dialog asks");
     let said = painted(h).into_iter().filter(|t| t.starts_with("It disappears from")).collect();
     let at = rect_of(h, "workspace.explorer.delete.cancel").center();
+    a_while_later(h);
     click(h, at);
     assert!(h.state().explorer.delete.is_none());
     (asked.diagrams, said)
