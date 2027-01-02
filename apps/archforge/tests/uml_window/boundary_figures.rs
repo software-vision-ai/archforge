@@ -906,6 +906,24 @@ fn a_boundary_without_a_fill_reads_on_the_fill_of_the_one_around_it() {
 }
 
 #[test]
+fn a_boundary_without_a_fill_keeps_its_ink_under_a_filled_one_in_front() {
+    in_both_appearances(|theme| {
+        let Systems { mut h, lending, desk, kiosk, .. } = systems(theme);
+        let under = sized(&mut h, &lending, &desk, (40, 40), (560, 440));
+        let over = sized(&mut h, &lending, &kiosk, (50, 64), (300, 160));
+        h.run();
+        let drawn = |h: &Window| (look(h, &under), written(h, "Desk", on(h, &under, NAME_AT)).expect("its name").1);
+        let plain = (plain(theme), Color32::from(palette(theme.is_dark()).text));
+        assert_eq!(drawn(&h), plain, "{theme:?}: neither has a fill");
+        for hex in ["#EBF0FE", "#1B2430"] {
+            agent(&mut h, "diagram.style", json!({ "ids": [over], "fill": hex }));
+            h.run();
+            assert_eq!(drawn(&h), plain, "{theme:?}: {hex} in front of its name");
+        }
+    });
+}
+
+#[test]
 fn an_actor_in_a_boundary_reads_on_the_fill_behind_it() {
     in_both_appearances(|theme| {
         let Full { s: Systems { mut h, lending, kiosk, .. }, frame, stick, .. } = full(theme);
