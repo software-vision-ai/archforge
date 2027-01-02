@@ -305,8 +305,8 @@ that own use cases and offer them.
   `diagram.connect` refuses an association that ends at a class or a component and says why, and
   `diagram.connect-all` leaves it out; one of two use cases, which only a file made elsewhere has, is drawn.
 - UC-33: Properties of such an association (AR-977). Relationships · n in Properties of an actor and of a use case
-  lists them, each row with the icon and the name of the other end and the word Association, and a row selects the association, as a click on
-  its line does. Its Properties show Name, Actor and Use case with their whole paths, and the sentence "Member participates in Lend a book." The
+  lists them, each row with the icon and the name of the other end and the word Association, and a row selects the
+  association, as a click on its line does. Its Properties show Name, Actor and Use case with their whole paths, and the sentence "Member participates in Lend a book." The
   arrow beside a select goes to that element and brings it into view on the open diagram. Each list holds every actor
   or every use case, those of a pair that exists last and marked "associated already". Once another is picked the
   sentence starts with "After Apply", or the reason of a refusal stands there, and Cancel and Apply act. Apply moves one
@@ -323,9 +323,9 @@ that own use cases and offer them.
   title Include with the owner of the including use case, the selects Including use case and Included use case, each with
   its path and the button that goes there, "Reserve a book uses the behaviour of Check availability.", Cancel and Apply, and
   no name. Relationships · n of either use case lists it beside the associations, with a dashed arrow, the name of the
-  other one and Include, or Included by at the one that is included, and a row selects the include. Each list has every use case; those that cannot be taken stand last with "itself", "included already",
-  "includes it already" or "would create a cycle", and the pair that Apply makes counts, so that two picks turn an include
-  round. Skills say that relationships carry none. The question before a use case
+  other one and Include, or Included by at the one that is included, and a row selects the include. Each list has every
+  use case; those that cannot be taken stand last with "itself", "included already", "includes it already" or "would
+  create a cycle", and the pair that Apply makes counts, so that two picks turn an include round. Skills say that relationships carry none. The question before a use case
   or an owner of one is deleted counts it among the relationships that go along, and one undo brings all back. Working
   changes and a comparison name it "Reserve → Check" with the kind Include. A reason from a refused one names the use
   cases in the person's language.

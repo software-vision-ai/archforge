@@ -119,9 +119,9 @@ fn end_row(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<Own
 }
 
 fn offered(uis: &[&'static dyn NotationUi], store: &Store, offers: Vec<(Obj, Option<String>)>) -> Vec<OwnerRow> {
-    let (goals, whys): (Vec<Obj>, Vec<Option<String>>) = offers.into_iter().unzip();
-    let whys: HashMap<Uuid, String> = goals.iter().zip(whys).filter_map(|(o, why)| Some((store.uuid(*o).ok()?, why?))).collect();
-    let rows = owner_rows(uis, store, goals).into_iter();
+    let (ends, whys): (Vec<Obj>, Vec<Option<String>>) = offers.into_iter().unzip();
+    let whys: HashMap<Uuid, String> = ends.iter().zip(whys).filter_map(|(o, why)| Some((store.uuid(*o).ok()?, why?))).collect();
+    let rows = owner_rows(uis, store, ends).into_iter();
     let mut rows: Vec<OwnerRow> = rows.map(|row| OwnerRow { why: whys.get(&row.id).cloned(), ..plain(row) }).collect();
     rows.sort_by_key(|row| row.why.is_some());
     rows
@@ -156,7 +156,7 @@ fn read(cx: &Ctx, kind: &dyn Kind, id: Uuid) -> Option<Shown> {
     let picked = ends.iter().any(Option::is_some);
     let rows = if picked { [end_row(uis, store, onto[0])?, end_row(uis, store, onto[1])?] } else { written.clone() };
     let refused = pick.and_then(|pick| pick.refused.as_ref()).filter(|(at, _)| *at == session.token()).map(|(_, why)| refusal(uis, why));
-    let refused = refused.or_else(|| kind.refused(&cx.cx_ref(), line, onto).filter(|_| picked));
+    let refused = refused.or_else(|| picked.then(|| kind.refused(&cx.cx_ref(), line, onto)).flatten());
     let said = refused.map_or_else(|| Ok(kind.sentence(picked, [called(&rows[0]), called(&rows[1])])), Err);
     Some(Shown { line, written, rows, onto, picked, said })
 }
