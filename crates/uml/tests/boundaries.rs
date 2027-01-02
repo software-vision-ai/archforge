@@ -561,6 +561,15 @@ fn a_goal_and_a_system_name_every_diagram_where_one_is_drawn_inside_the_other() 
     assert_eq!(inside(&s, &f.lend, &f.kiosk), ["Member services"]);
 }
 
+fn settles(drawn: &Boundaries, cases: &[((f64, f64), (f64, f64), &str)]) {
+    for (middle, at, why) in cases {
+        let (asked, got) = (goal_around(*middle), drawn.settled(goal_around(*middle)));
+        assert_eq!((got.x, got.y), *at, "{middle:?}: {why}");
+        assert_eq!((got.width, got.height), (GOAL[0], GOAL[1]));
+        assert_eq!(drawn.around(&got), drawn.around(&asked), "{middle:?}: in the same system");
+    }
+}
+
 #[test]
 fn a_new_goal_settles_wholly_inside_the_boundary_its_middle_is_in() {
     let (mut s, f) = desk();
@@ -572,23 +581,69 @@ fn a_new_goal_settles_wholly_inside_the_boundary_its_middle_is_in() {
     let wide = run(&mut s, "uml.class.add", json!({ "package": f.rooms, "name": "Hall" }));
     put(&mut s, &f.goals, &wide, [0.0, 1000.0, 1000.0, 400.0]);
     put(&mut s, &f.goals, &f.kiosk, [100.0, 1000.0, 300.0, 400.0]);
-    let drawn = drawn(&s, &f.goals);
-    for (middle, at, why) in [
-        ((240.0, 200.0), (120.0, 154.0), "where it was asked for"),
-        ((240.4, 200.4), (120.0, 154.0), "on whole numbers"),
-        ((0.0, 0.0), (0.0, 0.0), "shifted in from the corner"),
-        ((480.0, 400.0), (240.0, 308.0), "and from the far one"),
-        ((610.0, 10.0), (490.0, 0.0), "shifted the one way that has room"),
-        ((1010.0, 20.0), (890.0, -26.0), "no room at all"),
-        ((480.4, 200.0), (360.4, 154.0), "outside, and never rounded inside"),
-        ((-500.0, 200.0), (-620.0, 154.0), "outside"),
-        ((90.0, 1200.0), (-30.0, 1154.0), "a shift would bring it into another system"),
-    ] {
-        let (asked, got) = (goal_around(middle), drawn.settled(goal_around(middle)));
-        assert_eq!((got.x, got.y), at, "{middle:?}: {why}");
-        assert_eq!((got.width, got.height), (GOAL[0], GOAL[1]));
-        assert_eq!(drawn.around(&got), drawn.around(&asked), "{middle:?}: in the same system");
-    }
+    settles(
+        &drawn(&s, &f.goals),
+        &[
+            ((240.0, 200.0), (120.0, 154.0), "where it was asked for"),
+            ((240.4, 200.4), (120.0, 154.0), "on whole numbers"),
+            ((0.0, 0.0), (0.0, 0.0), "shifted in from the corner"),
+            ((480.0, 400.0), (240.0, 308.0), "and from the far one"),
+            ((610.0, 10.0), (490.0, 0.0), "shifted the one way that has room"),
+            ((1010.0, 20.0), (890.0, -26.0), "no room at all"),
+            ((480.4, 200.0), (360.4, 154.0), "outside, and never rounded inside"),
+            ((-500.0, 200.0), (-620.0, 154.0), "outside"),
+            ((90.0, 1200.0), (-30.0, 1154.0), "the one shift it needs would bring it into another system"),
+            ((50.0, 1010.0), (-70.0, 1000.0), "of the two it needs the longer one would, and the other is made"),
+        ],
+    );
+}
+
+#[test]
+fn beside_an_inner_boundary_a_new_goal_is_shifted_as_far_as_its_middle_stays_in_the_outer_one() {
+    let (mut s, f) = desk();
+    let mut beside = |outer: [f64; 4], inner: &[(&String, [f64; 4])], cases: &[((f64, f64), (f64, f64), &str)]| {
+        let d = diagram(&mut s, USE_CASE_DIAGRAM, &f.services, "Beside");
+        put(&mut s, &d, &f.desk, outer);
+        inner.iter().for_each(|(system, at)| drop(put(&mut s, &d, system, *at)));
+        settles(&drawn(&s, &d), cases);
+    };
+    beside(
+        [0.0, 0.0, 600.0, 500.0],
+        &[(&f.kiosk, [40.0, 80.0, 400.0, 380.0])],
+        &[
+            ((20.0, 40.0), (0.0, 0.0), "above it, wholly inside"),
+            ((590.0, 490.0), (360.0, 408.0), "right of it, wholly inside"),
+            ((20.0, 490.0), (0.0, 444.0), "sideways alone, the longer way of the two that are possible"),
+            ((20.4, 490.4), (0.0, 444.0), "on whole numbers"),
+            ((20.0, 250.0), (-100.0, 204.0), "left of it nothing but the place clicked"),
+            ((20.4, 250.4), (-100.0, 204.0), "on whole numbers"),
+            ((300.0, 490.0), (180.0, 444.0), "under it nothing but the place clicked"),
+        ],
+    );
+    beside(
+        [40.0, 40.0, 600.0, 460.0],
+        &[(&f.kiosk, [140.0, 100.0, 320.0, 240.0])],
+        &[
+            ((90.0, 240.0), (-30.0, 194.0), "left of it nothing but the place clicked"),
+            ((90.0, 60.0), (40.0, 40.0), "above it, wholly inside"),
+            ((90.0, 350.0), (40.0, 304.0), "under it, wholly inside"),
+        ],
+    );
+    beside(
+        [0.0, 0.0, 600.0, 500.0],
+        &[(&f.kiosk, [115.0, 30.0, 400.0, 400.0])],
+        &[((110.0, 10.0), (-10.0, 0.0), "down alone, the longer way of the two that are possible")],
+    );
+    beside(
+        [0.0, 0.0, 600.0, 500.0],
+        &[(&f.kiosk, [5.0, 30.0, 400.0, 400.0])],
+        &[((110.0, 10.0), (0.0, -36.0), "sideways alone, as the longer way down ends in the inner one")],
+    );
+    beside(
+        [0.0, 0.0, 600.0, 500.0],
+        &[(&f.kiosk, [60.0, 5.0, 400.0, 400.0]), (&f.inner, [5.0, 30.0, 50.0, 400.0])],
+        &[((20.0, 10.0), (-100.0, -36.0), "each way ends in one of two inner ones")],
+    );
 }
 
 fn offers(s: &mut S, goal: &str, systems: &[&String]) {

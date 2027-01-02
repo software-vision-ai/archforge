@@ -44,10 +44,15 @@ impl Boundaries {
     pub fn settled(&self, figure: Rect) -> Rect {
         let around = self.around(&figure);
         let whole = Rect { x: figure.x.round(), y: figure.y.round(), ..figure };
-        let inside =
-            around.map(|b| Rect { x: held(whole.x, whole.width, b.at.x, b.at.width), y: held(whole.y, whole.height, b.at.y, b.at.height), ..whole });
+        let shifted = |b: &Boundary| {
+            let x = held(whole.x, whole.width, b.at.x, b.at.width);
+            let y = held(whole.y, whole.height, b.at.y, b.at.height);
+            let (across, down) = (Rect { x, ..whole }, Rect { y, ..whole });
+            let (longer, shorter) = if (y - whole.y).abs() > (x - whole.x).abs() { (down, across) } else { (across, down) };
+            [Rect { x, y, ..whole }, longer, shorter]
+        };
         let same = |place: &Rect| self.around(place).map(|b| b.node) == around.map(|b| b.node);
-        inside.into_iter().chain([whole]).find(same).unwrap_or(figure)
+        around.into_iter().flat_map(shifted).chain([whole]).find(same).unwrap_or(figure)
     }
 }
 

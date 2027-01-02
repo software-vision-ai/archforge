@@ -416,10 +416,10 @@ that own use cases and offer them.
   refused in the same way, by the names and ids of the diagrams. New use case has Subject under Owner: after a click in a
   boundary its system, the others and No subject last with the reason and not to be picked, and "The goal will be placed
   inside Kiosk."; after one outside all of them No subject, any system to pick, and "The goal will be placed outside the
-  boundaries." Create makes the use case, its subject and its ellipse in one undo step, the ellipse moved as little as it
-  takes to lie wholly inside. When the system or its boundary goes meanwhile, or the boundary moves, the form says so and
-  Subject is what is around the place now. In an earlier version and while the project is busy Subjects are there to look
-  at. Nothing else on the canvas sets a subject.
+  boundaries." Create makes the use case, its subject and its ellipse in one undo step, the ellipse moved to lie wholly
+  inside, where it fits and no inner boundary is in the way. When the system or its boundary goes meanwhile, or the
+  boundary moves, the form says so and Subject is what is around the place now. In an earlier version and while the
+  project is busy Subjects are there to look at. Nothing else on the canvas sets a subject.
 
 ## How to get to it (user POV)
 
@@ -1132,10 +1132,10 @@ package.
   - With the dialog open, `$V exec diagram.move` the ellipse out: the row goes, and after the last one
     `workspace.canvas.notice` says "No diagram draws the use case inside that system any more. Nothing was changed."
     `$V exec uml.use-case.subject.remove` while it is inside is refused with the names and ids of the diagrams.
-  - `workspace.tools.use-case` and a click inside `Desk`, near its edge: `workspace.new-use-case.subject` reads `Desk ·
-    Class` with its path, `.subject.said` "The goal will be placed inside Desk." The list has `Kiosk` and No subject last,
-    each with the reason, and a click on them does nothing. Type a name and Enter: the ellipse lies wholly inside, `Desk` is
-    under Subjects, the owner is the package, and one undo takes all three.
+  - `workspace.tools.use-case` and a click inside `Desk`, near its edge and clear of `Kiosk`:
+    `workspace.new-use-case.subject` reads `Desk · Class` with its path, `.subject.said` "The goal will be placed inside
+    Desk." The list has `Kiosk` and No subject last, each with the reason, and a click on them does nothing. Type a name and
+    Enter: the ellipse lies wholly inside, `Desk` is under Subjects, the owner is the package, and one undo takes all three.
   - The same click with `$V exec diagram.unplace` of the boundary while the form is open: "Desk is no longer the system
     around this place. The goal will be placed outside the boundaries.", and Subject is No subject.
   - A click outside: No subject; pick `Kiosk` and Create: it is the subject, and the ellipse is in the middle of the click.

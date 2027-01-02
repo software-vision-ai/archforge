@@ -758,8 +758,9 @@ changes. Placing one changes no owner and no subject, and no line of the class i
 middle of its figure, its edge included, so of two boundaries one in the other the inner one. The place on the canvas alone decides,
 never the node a figure is nested in. `Boundaries::drawn` reads the boundaries of a diagram once, by their drawn bounds, and `around`
 answers for any rectangle, one that the model does not have yet too, so it is cheap enough for every frame of a drag. `settled` gives
-the place of a figure moved as little as it takes to lie wholly inside the boundary around it, as far as that one has room and the
-middle stays in it. `drawn_inside` lists the diagrams that draw a use case inside one system, those of one name and one path numbered.
+the place of a figure moved as little as it takes to lie wholly inside the boundary around it, as far as that one has room. Where the
+middle would leave that boundary so, it moves the figure sideways alone or up or down alone, the longer way first, and where that
+fails too, not at all. `drawn_inside` lists the diagrams that draw a use case inside one system, those of one name and one path numbered.
 
 A system stays a subject as long as a diagram draws the use case inside it: `uml.use-case.subject.remove` refuses it then with
 `Reason::SubjectDepicted`, and lets it pass when the figure was moved out or taken off earlier in the same batch. Nothing refuses the other

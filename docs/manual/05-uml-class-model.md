@@ -2662,8 +2662,8 @@ To make a use case on a UML use case diagram, choose the **Use case** tool in th
    clicked outside all boundaries, it is **No subject**, and you may choose any class or component of the model. The
    subject never changes the owner.
 4. Choose **Create** or press Enter in **Name**. The use case is under its owner in **Models** with its subject, and its
-   ellipse stands where you clicked, selected. Inside a boundary it is moved as far as it takes to lie wholly inside,
-   if it fits. All of it is one undo step. Add more subjects in **Properties**, see
+   ellipse stands where you clicked, selected. Inside a boundary it is moved to lie wholly inside, where it fits and
+   no inner boundary is in the way. All of it is one undo step. Add more subjects in **Properties**, see
    [Say which systems offer a use case](#say-which-systems-offer-a-use-case).
 
 <!-- picture: workspace-new-use-case-inside light | New use case over a use case diagram after a click inside Lending desk: Name, Owner, Subject with Commerce platform › Services › Lending desk · Class, and the sentence that the goal will be placed inside Lending desk -->
