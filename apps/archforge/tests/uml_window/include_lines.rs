@@ -256,6 +256,22 @@ fn an_includes_word_gives_way_to_a_name_whichever_line_was_drawn_first() {
 }
 
 #[test]
+fn an_includes_word_is_not_pushed_by_a_line_that_is_being_dragged_away() {
+    let mut l = reserving(ThemeKind::Light, SIZE);
+    let (_, edge) = included(&mut l, "Reserve a book", "Look up a shelf");
+    included(&mut l, "Check availability", "Find a copy");
+    let Lending { mut h, nodes, .. } = l;
+    agent(&mut h, "diagram.unplace", json!({ "nodes": [nodes["Renew a loan"], nodes["Member"]] }));
+    select(&mut h, &[]);
+    let crossed = word_at(&h, &edge);
+    let goal = rect_of(&h, &node_id(&nodes["Find a copy"])).center();
+    let mut seen = Vec::new();
+    super::actor_figures::held(&mut h, goal, &[goal + vec2(0.0, 40.0), goal + vec2(-120.0, 400.0)], |h| seen.push(word_at(h, &edge)));
+    let free = word_at(&h, &edge);
+    assert!(free != crossed && seen[1] == free, "{crossed:?} while they crossed, {seen:?} while it is dragged, {free:?} after");
+}
+
+#[test]
 fn an_include_between_goals_that_touch_or_cover_each_other_breaks_nothing() {
     in_both_appearances(|theme| {
         let mut l = reserving(theme, SIZE);

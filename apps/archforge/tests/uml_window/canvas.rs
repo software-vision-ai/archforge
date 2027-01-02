@@ -3567,6 +3567,49 @@ fn a_class_diagram_draws_every_line_kind_and_its_lines_highlight_and_their_texts
 }
 
 #[test]
+fn a_keyword_stands_beside_its_line_inside_the_package_that_holds_both_ends() {
+    let (mut h, _, top) = owning_path_harness(ThemeKind::Light);
+    let add = |h: &mut Harness<'static, Shell>, command: &str, p: serde_json::Value| owning_path_made(h, command, p);
+    let shop = add(&mut h, "uml.package.add", serde_json::json!({ "name": "Shop" }));
+    let inner = ["Sales", "Shared"].map(|n| add(&mut h, "uml.package.add", serde_json::json!({ "name": n, "parent": shop })));
+    let sized = |element: &str, (x, y): (i32, i32), (width, height): (i32, i32)| serde_json::json!({ "diagram": top, "element": element, "x": x, "y": y, "width": width, "height": height });
+    let whole = add(&mut h, "diagram.place", sized(&shop, (40, 40), (620, 420)));
+    let at = h.state().session.as_ref().unwrap().token();
+    let import = serde_json::json!({ "importing_package": inner[0], "imported_package": inner[1], "visibility": "public",
+        "expected_revision": { "history": at.history, "revision": at.revision } });
+    let import = add(&mut h, "uml.package-import.add", import);
+    let mut words = Vec::new();
+    for parent in [None, Some(&whole)] {
+        let nodes = [0, 1].map(|i| {
+            let mut p = sized(&inner[i], (80 + 360 * i as i32, 200), (160, 100));
+            if let Some(parent) = parent {
+                p["parent"] = serde_json::json!(parent);
+            }
+            add(&mut h, "diagram.place", p)
+        });
+        let edge = add(&mut h, "diagram.connect", serde_json::json!({ "diagram": top, "element": import, "source": nodes[0], "target": nodes[1] }));
+        h.run();
+        let word = rect_of(&h, &format!("workspace.canvas.edge.{edge}.stereotypes"));
+        let holds = rect_of(&h, &format!("workspace.canvas.node.{whole}"));
+        assert!(holds.contains_rect(word), "{parent:?}: {word:?} in {holds:?}");
+        let line = rect_of(&h, &format!("workspace.canvas.edge.{edge}")).shrink(6.0);
+        assert!(
+            (word.center().x - line.center().x).abs() < 1.0 && (line.center().y - word.bottom() - 6.0).abs() < 1.0,
+            "{parent:?}: {word:?} over the middle of {line:?}"
+        );
+        let over = serde_json::json!({ "diagram": top, "text": "Over the word", "x": 300, "y": 180, "width": 80, "height": 62 });
+        let note = add(&mut h, "diagram.note", over);
+        h.run();
+        let (off, over) = (rect_of(&h, &format!("workspace.canvas.edge.{edge}.stereotypes")), rect_of(&h, &format!("workspace.canvas.node.{note}")));
+        assert!(over.intersects(word) && !over.intersects(off) && holds.contains_rect(off), "{parent:?}: {off:?} beside {over:?}");
+        words.push(word);
+        let away: Vec<&String> = nodes.iter().chain([&note]).collect();
+        archforge_ui_egui::testing::run(h.state_mut(), "diagram.unplace", serde_json::json!({ "nodes": away })).unwrap();
+    }
+    assert_eq!(words[0], words[1]);
+}
+
+#[test]
 fn a_package_import_or_merge_is_drawn_dashed_to_an_open_arrow_with_its_keyword_and_no_name() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let (mut h, _, top) = owning_path_harness(theme);

@@ -1,7 +1,7 @@
 use super::actor_figures::{Window, held, node_id, note, notice, open, place, redo, revision, selected, undo_label, with_japanese_and_chinese};
 use super::actors::agent;
 use super::include_lines::{drawn_include, included, includes, reserving, with_lines};
-use super::line_ends::shown;
+use super::line_ends::{off, shown};
 use super::move_use_case::{has_keyboard, words};
 use super::new_diagram::keyboard;
 use super::participation_lines::{HINT, LONG, Lending, arm, edges, end_handle, joined, on, painted_paths, text};
@@ -16,10 +16,10 @@ use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use serde_json::json;
 use uml_relate::Relate;
 
-const START: &str = "Draw an include from a use case to the use case it includes";
-const NEXT: &str = "Drop the line on the use case to include";
+pub(super) const START: &str = "Draw an include from a use case to the use case it includes";
+pub(super) const NEXT: &str = "Drop the line on the use case to include";
 const OFFER: &str = "Let go to include this use case";
-const NEXT_END: &str = "Drop this end on another use case";
+pub(super) const NEXT_END: &str = "Drop this end on another use case";
 const PAIR: &str = "workspace.include-cycle.pair";
 const SAID: &str = "workspace.include-cycle.said";
 const LEFT: &str = "workspace.include-cycle.left";
@@ -28,7 +28,7 @@ const TITLE: &str = "workspace.include-cycle.title";
 const NOT_MADE: &str = "No relationship was created.";
 const AS_IT_WAS: &str = "The relationship was not changed.";
 
-fn take_include(h: &mut Window) {
+pub(super) fn take_include(h: &mut Window) {
     uml_of_mut(h.state_mut()).use_case_relation = Relate::Include;
 }
 
@@ -421,8 +421,14 @@ fn an_include_that_would_close_a_circle_is_explained_and_not_made() {
                 take_include(&mut h);
                 arm(&mut h);
                 let (from, onto) = (on(&h, &nodes["Check availability"]), on(&h, &nodes[to]));
+                let inks = palette(theme.is_dark());
+                let (accent, muted) = (Color32::from(inks.accent), Color32::from(inks.text_muted));
                 held(&mut h, from, &[onto], |h| {
                     assert!(painted_has(h, said) && painted_has(h, NEXT), "{what}: {:?}", painted(h));
+                    let strokes = painted_paths(h);
+                    let there = |p: &Pos2| off((from, onto), *p) < 10.0;
+                    let in_ink = |ink: Color32| strokes.iter().filter(|(line, _, of)| *of == ink && line.iter().all(there)).count();
+                    assert!(in_ink(muted) > 6 && in_ink(accent) == 0, "{what}: the line is drawn as one that is not taken: {strokes:?}");
                 });
                 assert!(asks(&h), "{what}");
                 assert_eq!(words(&h, TITLE).as_deref(), Some("This would create an include cycle"), "{what}");
@@ -481,6 +487,21 @@ fn nothing_behind_the_circles_dialog_is_reached() {
         tap(&mut h, Key::Escape);
         assert!(!asks(&h), "{theme:?}");
     });
+}
+
+#[test]
+fn the_circles_dialog_does_not_come_back_with_its_project() {
+    let (l, _) = circle(ThemeKind::Light, SIZE);
+    let Lending { mut h, nodes, .. } = l;
+    let shown = h.state().active.unwrap();
+    include(&mut h, &nodes["Check availability"], &nodes["Reserve a book"]);
+    assert!(asks(&h));
+    h.state_mut().open_project(archforge_ui_egui::Opened { name: "Second".into(), path: "/tmp/Second.archforge".into(), ..Default::default() });
+    h.run();
+    assert!(!asks(&h), "not over the other project");
+    h.state_mut().activate(shown);
+    h.run();
+    assert!(!asks(&h) && ids(&h).contains(&node_id(&nodes["Reserve a book"])), "nor over its diagram again");
 }
 
 #[test]
