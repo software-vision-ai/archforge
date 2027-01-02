@@ -60,11 +60,21 @@ fn an_include_is_drawn_from_the_including_goal_to_the_included_one() {
     in_both_appearances(|theme| {
         let Lending { mut h, nodes, d, .. } = reserving(theme, SIZE);
         let (before, accent) = (rows_now(&h), Color32::from(palette(theme.is_dark()).accent));
-        for (from, to) in [("Reserve a book", "Find a copy"), ("Look up a shelf", "Check availability"), ("Renew a loan", "Reserve a book")] {
+        let middle = rect_of(&h, "workspace.canvas").size() / 2.0;
+        for (from, to, zoom) in [
+            ("Reserve a book", "Find a copy", 1.0),
+            ("Look up a shelf", "Check availability", 0.5),
+            ("Renew a loan", "Reserve a book", 0.8),
+            ("Reserve a book", "Check availability", 2.0),
+        ] {
+            let [a, b] = [from, to].map(|name| node_bounds(&h, &nodes[name]));
+            let between = vec2((a.x + b.x + a.width) as f32, (a.y + b.y + a.height) as f32) / 2.0;
+            (h.state_mut().canvas.zoom, h.state_mut().canvas.pan) = (zoom, middle - between * zoom);
+            h.run();
             take_include(&mut h);
             arm(&mut h);
             let (start, end) = (on(&h, &nodes[from]), on(&h, &nodes[to]));
-            held(&mut h, start, &[start + vec2(6.0, 90.0), end], |h| {
+            held(&mut h, start, &[start + vec2(6.0, 90.0) * zoom, end], |h| {
                 let over = h.state().canvas.over.is_some();
                 assert!(painted_has(h, if over { OFFER } else { NEXT }), "{theme:?} {from}: {:?}", painted(h));
                 let lines: Vec<_> = painted_paths(h).into_iter().filter(|(p, _, ink)| p.len() == 2 && *ink == accent).map(|(p, ..)| p).collect();
@@ -357,6 +367,33 @@ fn a_drag_given_up_leaves_no_line_behind() {
             assert_eq!((rows_now(&h), revision(&h), edges(&mut h, &d)), before, "{what}");
             assert_eq!((notice(&h), asks(&h)), (None, false), "{what}");
         }
+    }
+}
+
+#[test]
+fn an_older_version_read_during_the_drag_leaves_no_line_behind() {
+    for end in [false, true] {
+        let mut l = reserving(ThemeKind::Light, SIZE);
+        let (line, _) = included(&mut l, "Reserve a book", "Find a copy");
+        let Lending { mut h, nodes, d, .. } = l;
+        let host = std::sync::Arc::new(SavingHost::default());
+        h.state_mut().services.projects = Some(host.clone());
+        select(&mut h, &[&line]);
+        let (before, lines) = (rows_now(&h), edges(&mut h, &d));
+        let from = if end { end_handle(&h, "target") } else { on(&h, &nodes["Renew a loan"]) };
+        if !end {
+            take_include(&mut h);
+            arm(&mut h);
+        }
+        let to = on(&h, &nodes["Look up a shelf"]);
+        start_viewing(&mut h, "c1");
+        drag_begun(&mut h, from, to);
+        assert!(ids(&h).contains(&HINT.to_string()), "{end}: the drag goes on while the version is read");
+        answer_read(&mut h, &host, Ok(before.clone()));
+        open(&mut h, &d);
+        assert!(!ids(&h).contains(&HINT.to_string()), "{end}");
+        button(&mut h, to, false);
+        assert_eq!((rows_now(&h), edges(&mut h, &d), notice(&h), asks(&h)), (before, lines, None, false), "{end}");
     }
 }
 
