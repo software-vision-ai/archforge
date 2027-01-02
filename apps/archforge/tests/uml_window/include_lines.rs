@@ -102,7 +102,7 @@ pub(super) fn word_at(h: &Window, edge: &str) -> Rect {
     rect_of(h, &format!("workspace.canvas.edge.{edge}.stereotypes"))
 }
 
-fn struck(at: Rect, line: &[Pos2]) -> bool {
+pub(super) fn struck(at: Rect, line: &[Pos2]) -> bool {
     line.windows(2).any(|leg| {
         let steps = leg[0].distance(leg[1]).ceil().max(1.0);
         (0..=steps as u32).any(|i| at.contains(leg[0] + (leg[1] - leg[0]) * (i as f32 / steps)))
@@ -192,6 +192,67 @@ fn an_includes_word_keeps_off_a_goal_over_its_line_and_off_a_line_across_it() {
         }
         assert!(!lines[0].1.intersects(lines[1].1), "{over}: {lines:?}");
     }
+}
+
+#[test]
+fn an_includes_word_stands_in_sight_where_goals_stand_close_together() {
+    in_both_appearances(|theme| {
+        let mut l = reserving(theme, SIZE);
+        let (_, edge) = included(&mut l, "Reserve a book", "Check availability");
+        let Lending { mut h, nodes, d, .. } = l;
+        let away = ["Look up a shelf", "Renew a loan", "Member"].map(|name| &nodes[name]);
+        agent(&mut h, "diagram.unplace", json!({ "nodes": away }));
+        select(&mut h, &[]);
+        let names = ["Reserve a book", "Find a copy", "Check availability"];
+        let column = |gap: i32| [(400, 20), (400, 112 + gap), (400, 204 + 2 * gap)];
+        let places = [20, 26, 28, 36, 44].map(column).into_iter().chain([[(420, 20), (900, 400), (470, 122)], [(420, 20), (900, 400), (640, 122)]]);
+        for at in places {
+            for (name, (x, y)) in names.into_iter().zip(at) {
+                let was = node_bounds(&h, &nodes[name]);
+                agent(&mut h, "diagram.move", json!({ "nodes": [nodes[name]], "dx": f64::from(x) - was.x, "dy": f64::from(y) - was.y }));
+            }
+            h.run();
+            let (word, line) = (word_at(&h, &edge), drawn_include(&h, &d, &edge).0);
+            let goals = names.map(|name| figure(&h, &d, &nodes[name]));
+            assert!(!goals.iter().any(|goal| covered(*goal, word)), "{theme:?} {at:?}: {word:?} lies under {goals:?}");
+            assert!(!struck(word, &line), "{theme:?} {at:?}: {word:?} is struck through by {line:?}");
+            let steps = (0..=100).map(|i| line[0] + (line[line.len() - 1] - line[0]) * (i as f32 / 100.0));
+            let seen = steps.filter(|p| !goals.iter().any(|goal| within(*goal, *p) < 1.0));
+            let off = seen.map(|p| word.distance_to_pos(p)).fold(f32::INFINITY, f32::min);
+            assert!(off < 90.0, "{theme:?} {at:?}: {word:?} is {off} away from what is seen of {line:?}");
+        }
+    });
+}
+
+#[test]
+fn an_includes_word_gives_way_to_a_name_whichever_line_was_drawn_first() {
+    const NAME: &str = "reserves a book online";
+    in_both_appearances(|theme| {
+        let found = ["the include", "the association"].map(|first| {
+            let mut l = reserving(theme, SIZE);
+            for (name, (x, y)) in [("Reserve a book", (350, 0)), ("Check availability", (350, 455)), ("Member", (230, 452))] {
+                let was = node_bounds(&l.h, &l.nodes[name]);
+                let by = json!({ "nodes": [l.nodes[name]], "dx": f64::from(x) - was.x, "dy": f64::from(y) - was.y });
+                agent(&mut l.h, "diagram.move", by);
+            }
+            let away = ["Look up a shelf", "Renew a loan", "Find a copy"].map(|name| &l.nodes[name]);
+            agent(&mut l.h, "diagram.unplace", json!({ "nodes": away }));
+            let joined = run(&mut l.h, "uml.association.add", json!({ "from": l.made["Member"], "to": l.made["Reserve a book"], "name": NAME }));
+            let ends = json!({ "diagram": l.d, "element": joined, "source": l.nodes["Member"], "target": l.nodes["Reserve a book"] });
+            let mut edge = (first == "the include").then(|| included(&mut l, "Reserve a book", "Check availability").1);
+            let plain = text(&agent(&mut l.h, "diagram.connect", ends)["id"]);
+            agent(&mut l.h, "diagram.label", json!({ "edge": plain, "kind": "name", "at": "middle" }));
+            let edge = edge.take().unwrap_or_else(|| included(&mut l, "Reserve a book", "Check availability").1);
+            select(&mut l.h, &[]);
+            let (word, line) = (word_at(&l.h, &edge), drawn_include(&l.h, &l.d, &edge).0);
+            let (_, name) = text_boxes(&l.h).into_iter().find(|(t, _)| t == NAME).unwrap();
+            assert!(!word.intersects(name) && !struck(word, &line), "{theme:?}, {first} first: {word:?} on {name:?}");
+            let alone = egui::pos2(middle(&line).x + 8.0 + word.width() / 2.0, middle(&line).y);
+            assert!(name.contains(alone), "{theme:?}, {first} first: {name:?} lies where the word would stand, {alone:?}");
+            (word, name)
+        });
+        assert_eq!(found[0], found[1], "{theme:?}: whichever was drawn first");
+    });
 }
 
 #[test]

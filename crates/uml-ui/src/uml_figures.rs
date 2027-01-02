@@ -175,7 +175,10 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     let paint = if figure == Figure::Boundary { &inner } else { paint };
     if figure == Figure::Boundary {
         let (ink, room) = (look.fill.map_or(p.text_secondary, |f| ink_for(f).text_secondary), c.rect.width() - 2.0 * NAME_AT.x * z);
-        ux::text(paint, c.rect.min + vec2(NAME_AT.x, KEYWORD_TOP) * z, &say(&c.card.eyebrow), types::UI.scaled(z), ink, Some(room.max(0.0)));
+        let keyword =
+            ux::text(paint, c.rect.min + vec2(NAME_AT.x, KEYWORD_TOP) * z, &say(&c.card.eyebrow), types::UI.scaled(z), ink, Some(room.max(0.0)));
+        let texts = at.rows.iter().map(|(_, name)| *name).chain([keyword]);
+        d.words.borrow_mut().extend(texts.map(|text| text.intersect(c.rect)).filter(|text| text.is_positive()));
     }
     let Ok(id) = d.store.uuid(c.node) else { return true };
     let body = |hover| CardPart { rect: at.figure, shape: figure.shape(), node: id, hover };

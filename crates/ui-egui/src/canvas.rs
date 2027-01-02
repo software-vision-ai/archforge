@@ -738,8 +738,16 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     for n in ground {
         badges.extend(draw_node(clip, &draw, *n, registry, ui, &mut cards));
     }
+    let mut captions = Vec::new();
     for e in &visible.edges {
-        badges.extend(draw_edge(clip, &draw, *e, registry, ui));
+        badges.extend(draw_edge(clip, &draw, *e, registry, ui, &mut captions));
+    }
+    captions.sort_by_key(|caption| caption.name.is_none());
+    for Caption { line, element, points, selected, figure, name } in &captions {
+        let shown = LineDrawn { line: *line, element: *element, points, selected: *selected, figure };
+        for k in draw.kinds_asked() {
+            k.line_caption(clip, &draw, &shown, *name, registry, ui);
+        }
     }
     for k in draw.kinds_asked() {
         k.draw_links(clip, &draw, registry, ui);
@@ -967,7 +975,7 @@ pub(crate) fn draw_result(
         paint_route(paint, &l.line, &points, stroke, z);
         paint.extend(boxes);
         paint_ends(paint, p, &l.line, &points, stroke, z);
-        paint_end_words(paint, p, &l.line, &points, z, |_, _, _| None);
+        paint_end_words(paint, p, &l.line, &points, z, |_, _, _| None, &mut Vec::new());
         let name = l.name.as_deref().filter(|_| l.line.styled).map(|name| line_label(paint, p, &points, name, (0.5, 0.0), Vec2::ZERO, z));
         if let Some(keyword) = l.line.keyword.as_deref() {
             archforge_shell_api::canvas::line_keyword(paint, p, keyword, &points, name, z, &Surroundings::ALONE);
@@ -1147,12 +1155,22 @@ fn selection_ring(paint: &egui::Painter, p: &Palette, rect: Rect, looking: bool)
     }
 }
 
+struct Caption {
+    line: Obj,
+    element: Obj,
+    points: Vec<Pos2>,
+    selected: bool,
+    figure: archforge_diagram::figure::Line,
+    name: Option<Rect>,
+}
+
 fn draw_edge(
     paint: &egui::Painter,
     d: &Drawing<'_>,
     e: Obj,
     registry: &mut widgets::Registry,
     ui: &egui::Ui,
+    captions: &mut Vec<Caption>,
 ) -> Option<(Pos2, Uuid, Uuid, Obj, bool)> {
     let (p, store, view, selection) = (d.p, d.store, d.view, d.selection);
     let z = view.zoom;
@@ -1211,7 +1229,7 @@ fn draw_edge(
         let own = || refs(store, e, edge::LABEL).into_iter().find(|l| string(store, *l, label::KIND) == end.slot);
         dragged.or_else(|| own().map(|l| at + vec2(real(store, l, label::DX) as f32, real(store, l, label::DY) as f32) * z))
     };
-    for (end, rect, anchor) in paint_end_words(paint, p, &line, &points, z, placed) {
+    for (end, rect, anchor) in paint_end_words(paint, p, &line, &points, z, placed, &mut d.words.borrow_mut()) {
         if let Some(edge) = edge_id {
             d.ends.borrow_mut().push(EndText { edge, end, rect: rect.expand(3.0), anchor });
         }
@@ -1224,6 +1242,7 @@ fn draw_edge(
             widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.title"), "label", at);
         }
     }
+    d.words.borrow_mut().extend(name_at);
     if line.styled {
         for l in refs(store, e, edge::LABEL) {
             let kind = string(store, l, label::KIND);
@@ -1258,9 +1277,7 @@ fn draw_edge(
             }
         }
     }
-    for k in d.kinds_asked() {
-        k.line_caption(paint, d, &shown, name_at, registry, ui);
-    }
+    captions.push(Caption { line: e, element, points, selected, figure: line, name: name_at });
     badge
 }
 
@@ -1317,6 +1334,7 @@ fn paint_end_words(
     points: &[Pos2],
     z: f32,
     placed: impl Fn(u8, &archforge_diagram::figure::End, Pos2) -> Option<Pos2>,
+    words: &mut Vec<Rect>,
 ) -> Vec<(u8, Rect, Pos2)> {
     let n = points.len();
     let sides = [(&line.ends[0], points[0], points[1]), (&line.ends[1], points[n - 1], points[n - 2])];
@@ -1334,6 +1352,7 @@ fn paint_end_words(
         let centre = own.unwrap_or_else(|| pair.map_or_else(|| beside(at, towards, g.size(), z, end.mark), |c| c[i]));
         let rect = Rect::from_center_size(centre, g.size());
         paint.galley(rect.min, g, p.text_secondary.into());
+        words.push(rect);
         drawn.push((i as u8, rect, at));
     }
     for (end, at, towards) in sides {
@@ -1349,6 +1368,7 @@ fn paint_end_words(
         } else {
             near - vec2(g.size().x / 2.0, g.size().y + 8.0 * z)
         };
+        words.push(Rect::from_min_size(at, g.size()));
         paint.galley(at, g, p.text_secondary.into());
     }
     drawn

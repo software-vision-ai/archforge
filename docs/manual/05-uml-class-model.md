@@ -2692,7 +2692,8 @@ A dashed arrow with the word «include» goes from the use case that includes to
    go.
 
 The line is there and selected. The include and its line are one undo step. The word is the same in every language. It
-stands beside the middle of the line, and keeps off the use cases and the lines around it where there is room.
+stands beside the middle of the line, or beside a part that shows where use cases cover the middle. Where there is room,
+it keeps off the use cases, the lines and the names around it.
 
 <!-- picture: workspace-include-lines light | A use case diagram of a library: Reserve a book and Renew a loan each with a dashed arrow marked «include» to Check availability, which includes Find a copy; the actor Member is joined to the first two by plain lines -->
 

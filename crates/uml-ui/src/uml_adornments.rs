@@ -34,7 +34,7 @@ pub(crate) fn qualifier_boxes(
 
 pub(crate) fn stereotypes(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>, name: Option<Rect>, registry: &mut Registry, ui: &egui::Ui) {
     let Some(keyword) = line.figure.keyword.as_deref() else { return };
-    let (covered, crossed) = (|at| d.covered(line.line, at), |at| d.crossed(line.line, at));
+    let (covered, crossed) = (d.covered(line.line), |at| d.crossed(line.line, at));
     let beside = d.spread(line.line).beside;
     let words = d.words.take();
     let around = canvas::Surroundings { beside, covered: &covered, crossed: &crossed, words: &words };

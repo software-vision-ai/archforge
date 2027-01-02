@@ -400,30 +400,67 @@ pub fn line_keyword(
 }
 
 const KEYWORD_AT: [f32; 7] = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
-const KEYWORD_STEPS: u8 = 16;
+const KEYWORD_STEPS: u8 = 12;
+const KEYWORD_STEP: f32 = 8.0;
+const BORDER: f64 = 4.0;
 
 fn keyword_place(points: &[Pos2], size: Vec2, z: f32, around: &Surroundings<'_>) -> Rect {
-    let place = |(t, far, turned): (f32, f32, bool)| keyword_beside(points, size, z, (t, far), (around.beside, turned));
-    let near: Vec<Rect> = KEYWORD_AT.into_iter().flat_map(|t| [(t, 0.0, false), (t, 0.0, true)]).map(place).collect();
-    let steps = (1..=KEYWORD_STEPS).map(|k| f32::from(k) * 6.0 * z);
-    let all: Vec<Rect> = near.iter().copied().chain(steps.flat_map(|far| [(0.5, far, false), (0.5, far, true)]).map(place)).collect();
+    let place = |t: f32, far: f32| keyword_beside(points, size, z, (t, far), around.beside);
+    let near: Vec<Rect> = KEYWORD_AT.into_iter().flat_map(|t| place(t, 0.0).take(2)).collect();
     let struck = |at: &Rect| points.windows(2).any(|leg| crosses(at.expand(2.0 * z), leg[0], leg[1]));
     let shown = |at: &Rect| !struck(at) && !(around.covered)(*at);
     let alone = |at: &Rect| !around.words.iter().any(|other| other.intersects(*at));
-    let free = near.iter().find(|at| shown(at) && alone(at) && !(around.crossed)(**at));
-    let apart = || all.iter().find(|at| shown(at) && alone(at));
-    free.or_else(apart).or_else(|| all.iter().find(|at| shown(at))).copied().unwrap_or(near[0])
+    if let Some(free) = near.iter().find(|at| shown(at) && alone(at) && !(around.crossed)(**at)) {
+        return *free;
+    }
+    let open = in_sight(points, z, around.covered);
+    let steps = (0..=KEYWORD_STEPS).map(|k| f32::from(k) * KEYWORD_STEP * z);
+    let further = steps.flat_map(|far| open.iter().flat_map(move |t| place(*t, far)));
+    let mut over = None;
+    for at in near.iter().copied().chain(further).filter(shown) {
+        if alone(&at) {
+            return at;
+        }
+        over.get_or_insert(at);
+    }
+    over.unwrap_or(near[0])
 }
 
-fn keyword_beside(points: &[Pos2], size: Vec2, z: f32, (t, far): (f32, f32), (beside, turned): (f64, bool)) -> Rect {
+fn in_sight(points: &[Pos2], z: f32, covered: &dyn Fn(Rect) -> bool) -> Vec<f32> {
+    let length: f32 = points.windows(2).map(|leg| (leg[1] - leg[0]).length()).sum();
+    let parts = (length / (4.0 * z)).clamp(2.0, 64.0) as u8;
+    let share = |part: u8| f32::from(part) / f32::from(parts);
+    let apart = (24.0 * z / length.max(f32::EPSILON)).max(0.05);
+    let (mut open, mut first) = (Vec::new(), None);
+    for part in 1..=parts {
+        let seen = part < parts && !covered(Rect::from_center_size(along(points, share(part)), Vec2::splat(1.0)));
+        if seen {
+            first = first.or(Some(part));
+        } else if let Some(from) = first.take() {
+            let (middle, half) = ((share(from) + share(part - 1)) / 2.0, (share(part - 1) - share(from)) / 2.0);
+            open.push(middle);
+            let offs = (1_u8..).map(|k| f32::from(k) * apart).take_while(|off| *off <= half);
+            open.extend(offs.flat_map(|off| [middle - off, middle + off]));
+        }
+    }
+    open.sort_by(|a, b| (a - 0.5).abs().total_cmp(&(b - 0.5).abs()));
+    if open.is_empty() { vec![0.5] } else { open }
+}
+
+fn keyword_beside(points: &[Pos2], size: Vec2, z: f32, (t, far): (f32, f32), beside: f64) -> impl Iterator<Item = Rect> + use<> {
     let run = along(points, t + 0.01) - along(points, t - 0.01);
     let d = if run.length() > f32::EPSILON { run.normalized() } else { vec2(1.0, 0.0) };
     let right = vec2(-d.y, d.x);
-    let usual = if d.y.abs() > d.x.abs() { right.x > 0.0 } else { right.y < 0.0 };
+    let steep = d.y.abs() > d.x.abs();
+    let usual = if steep { right.x > 0.0 } else { right.y < 0.0 };
     let outer = if beside == 0.0 { usual } else { beside > 0.0 };
-    let n = if outer == turned { -right } else { right };
-    let reach = n.x.abs() * size.x / 2.0 + n.y.abs() * size.y / 2.0 + (6.0 + 2.0 * n.x.abs()) * z + far;
-    Rect::from_center_size(along(points, t) + n * reach, size)
+    let n = if outer { right } else { -right };
+    let level = if steep { vec2(n.x.signum(), 0.0) } else { vec2(0.0, n.y.signum()) };
+    let (at, ways) = (along(points, t), if level == n { 2 } else { 4 });
+    [n, -n, level, -level].into_iter().take(ways).map(move |n| {
+        let reach = n.x.abs() * size.x / 2.0 + n.y.abs() * size.y / 2.0 + (6.0 + 2.0 * n.x.abs()) * z + far;
+        Rect::from_center_size(at + n * reach, size)
+    })
 }
 
 fn crosses(r: Rect, a: Pos2, b: Pos2) -> bool {
@@ -710,22 +747,28 @@ impl Drawing<'_> {
         archforge_diagram::Rect::new(x, y, right - x, bottom - y)
     }
 
-    pub fn covered(&self, e: Obj, area: Rect) -> bool {
-        let area = self.on_canvas(area);
+    pub fn covered(&self, e: Obj) -> impl Fn(Rect) -> bool + '_ {
         let ends = [edge::SOURCE, edge::TARGET].map(|end| element_of(self.store, e, end));
-        let around = |n: Obj, at: &archforge_diagram::Rect| {
+        let around = move |n: Obj, at: &archforge_diagram::Rect, area: &archforge_diagram::Rect| {
+            if self.grid.depth(n) == Depth::Ground {
+                let corners = [(area.x - BORDER, area.y - BORDER), (area.x + area.width + BORDER, area.y + area.height + BORDER)];
+                return corners.iter().all(|(x, y)| at.contains(*x, *y));
+            }
             let holds = |(x, y): (f64, f64)| at.contains(x, y);
             !ends.contains(&Some(n)) && ends.iter().flatten().all(|end| holds(self.model_rect(*end).center()))
         };
-        self.grid.figures_in(&area).any(|(n, at)| !self.drawn.contains_key(&n) && !around(n, &at))
-            || self.drawn.iter().any(|(n, (at, _))| !around(*n, at) && self.outline(*n).meets(&area))
+        move |area| {
+            let area = self.on_canvas(area);
+            self.grid.any_figure_in(&area, |n, at| !self.drawn.contains_key(&n) && !around(n, at, &area))
+                || self.drawn.iter().any(|(n, (at, _))| !around(*n, at, &area) && self.outline(*n).meets(&area))
+        }
     }
 
     pub fn crossed(&self, e: Obj, area: Rect) -> bool {
         let moved = |line: Obj| {
             [edge::SOURCE, edge::TARGET].iter().any(|end| element_of(self.store, line, *end).is_some_and(|n| self.drawn.contains_key(&n)))
         };
-        self.grid.lines_in(&self.on_canvas(area)).any(|line| line != e && !moved(line))
+        self.grid.any_line_in(&self.on_canvas(area), |line| line != e && !moved(line))
     }
 
     pub fn kinds_asked(&self) -> impl Iterator<Item = &'static dyn crate::kinds::DiagramKind> + '_ {
@@ -1523,6 +1566,19 @@ fn a_keyword_keeps_clear_of_bends_figures_and_other_lines_and_to_the_outer_side_
     assert!(!other.intersects(taken) && other.center().x == taken.center().x, "on the other side of a word that stands there: {other:?}");
     let buried = place(&long, 0.0, &|_| true, &no);
     assert_eq!(buried.center().x, 200.0, "where it always stood when nothing is free");
+}
+
+#[cfg(test)]
+#[test]
+fn a_keyword_stands_by_what_is_in_sight_of_its_line() {
+    let (size, line) = (vec2(52.0, 14.0), [pos2(0.0, 0.0), pos2(0.0, 400.0)]);
+    let over = Rect::from_min_max(pos2(-100.0, 40.0), pos2(100.0, 372.0));
+    let covered = |at: Rect| over.intersects(at);
+    let at = keyword_place(&line, size, 1.0, &Surroundings { covered: &covered, ..Surroundings::ALONE });
+    assert!(!covered(at) && at.bottom() < 40.0 && at.left() == 8.0, "beside the longer end that shows, not beside the figure: {at:?}");
+    let name = at.expand(2.0);
+    let at = keyword_place(&line, size, 1.0, &Surroundings { covered: &covered, words: &[name], ..Surroundings::ALONE });
+    assert!(!covered(at) && at.bottom() < 40.0 && at.right() == -8.0, "on its other side where a name stands: {at:?}");
 }
 
 #[cfg(test)]

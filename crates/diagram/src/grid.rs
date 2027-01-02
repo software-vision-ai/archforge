@@ -606,17 +606,16 @@ impl Grid {
         self.item(n).is_some_and(|item| item.outline.shape.meets(&item.room(), area))
     }
 
-    pub fn figures_in(&self, area: &Rect) -> impl Iterator<Item = (Obj, Rect)> {
-        let here: BTreeSet<usize> = self.cells(area).filter_map(|c| self.node_cells.get(&c)).flatten().copied().collect();
-        here.into_iter().filter_map(|i| self.nodes.get(i)).filter(|item| item.outline.meets(area)).map(|item| (item.obj, item.rect))
+    pub fn any_figure_in(&self, area: &Rect, counts: impl Fn(Obj, &Rect) -> bool) -> bool {
+        let mut here = self.cells(area).filter_map(|c| self.node_cells.get(&c)).flatten().filter_map(|i| self.nodes.get(*i));
+        here.any(|item| item.outline.meets(area) && counts(item.obj, &item.rect))
     }
 
-    pub fn lines_in(&self, area: &Rect) -> impl Iterator<Item = Obj> {
-        let here: BTreeSet<usize> = self.cells(area).filter_map(|c| self.edge_cells.get(&c)).flatten().copied().collect();
-        let (area, whole) = (*area, Outline::whole(*area));
-        let met =
-            move |item: &&EdgeItem| item.bounds.intersects(&area) && item.points.windows(2).any(|leg| whole.first_met(leg[0], leg[1]).is_some());
-        here.into_iter().filter_map(|i| self.edges.get(i)).filter(met).map(|item| item.obj)
+    pub fn any_line_in(&self, area: &Rect, counts: impl Fn(Obj) -> bool) -> bool {
+        let whole = Outline::whole(*area);
+        let met = |item: &EdgeItem| item.bounds.intersects(area) && item.points.windows(2).any(|leg| whole.first_met(leg[0], leg[1]).is_some());
+        let mut here = self.cells(area).filter_map(|c| self.edge_cells.get(&c)).flatten().filter_map(|i| self.edges.get(*i));
+        here.any(|item| met(item) && counts(item.obj))
     }
 
     fn cells(&self, area: &Rect) -> impl Iterator<Item = (i64, i64)> + use<> {
