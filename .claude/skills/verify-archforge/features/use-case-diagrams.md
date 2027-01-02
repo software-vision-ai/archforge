@@ -1021,8 +1021,8 @@ package.
   - Scroll the canvas until the boundary is out of sight, open the dialog and pick it again: no second node, it is in sight
     and selected, and the revision is as before.
   - With the dialog open, `$V exec uml.class.add` one above the row reached: Enter still takes the one that was reached.
-    `$V exec element.remove` the one reached: another is reached, and nothing is placed until Enter. `$V exec
-    diagram.remove` `Lending`: the dialog is gone and `workspace.canvas.notice` says "The diagram was removed, so no system was
+    `$V exec element.remove` the one reached: no row is reached any more, and Enter does nothing until an arrow key has
+    reached one. `$V exec diagram.remove` `Lending`: the dialog is gone and `workspace.canvas.notice` says "The diagram was removed, so no system was
     placed."
   - New class and a click: `workspace.new-class.name` has `Class 1` selected. Type `kiosk`: refused under the field with
     "Choose Existing system to place it."; with an interface of that name, without that hint. Type `Till` and press Enter:
